@@ -1,4 +1,5 @@
 name: Web app (GitHub Pages)
+# Publishes www/ to https://manoharhunt25.github.io/cinesavings/
 
 on:
   push:
