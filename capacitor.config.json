@@ -1,0 +1,8 @@
+{
+  "appId": "app.cinesavings.prototype",
+  "appName": "Cinesavings",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#070707"
+  }
+}

@@ -1,0 +1,19 @@
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.keystore
+*.jks
+.DS_Store
+.env
+
+# Personal data — never commit your real ticket history
+my-data*.json
+cinesavings-*.json
+amc_data*.json
