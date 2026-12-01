@@ -173,3 +173,42 @@ nav.tabs button svg{width:28px;height:28px}
 nav.tabs button[aria-current=page]{background:#3a3a3e;color:var(--red)}
 .view{display:none}.view.on{display:block}
 @media(min-width:760px){.tiles.wide4{grid-template-columns:repeat(4,1fr)}}
+
+/* ---------- desktop ---------- */
+nav.tabs .brand{display:none}
+.mgrid,.agrid{display:block}
+@media(min-width:1024px){
+  body{padding-bottom:40px;padding-left:232px}
+  .wrap{max-width:1280px;padding:28px 36px 40px}
+  nav.tabs{left:0;top:0;bottom:0;transform:none;flex-direction:column;justify-content:flex-start;gap:6px;width:232px;padding:22px 14px;border-radius:0;border-width:0 1px 0 0;background:#0e0e10;box-shadow:none}
+  nav.tabs .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;padding:4px 10px 22px}
+  nav.tabs .brand img{border-radius:10px}
+  nav.tabs button{flex-direction:row;justify-content:flex-start;gap:14px;font-size:16px;font-weight:600;padding:12px 14px;border-radius:14px;min-width:0;width:100%}
+  nav.tabs button svg{width:24px;height:24px}
+  nav.tabs button:hover{background:#1c1c1e}
+  h1.title{font-size:36px;margin:4px 0 14px}
+  .topbar{min-height:52px}
+  .home-top{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:18px;align-items:stretch}
+  .home-top .hero{min-height:100%}
+  .home-top .tiles{margin-top:0;grid-template-columns:1fr 1fr}
+  .hero{padding:28px}
+  .hero .big{font-size:52px}
+  .ring{width:150px;height:150px}
+  .home-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 22px}
+  .home-grid .blk{display:flex;flex-direction:column}
+  .home-grid .blk>.card{flex:1}
+  #v-detail .tiles{grid-template-columns:repeat(3,1fr)}
+  #v-detail .stat.wide{grid-column:1/-1}
+  .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:0 16px}
+  .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:0 16px}
+  .search{max-width:620px}
+  .rowlink{max-width:620px}
+  .th-picker{justify-content:flex-start}
+  .notes{max-width:900px}
+  .vbars{height:260px}
+  .foot{text-align:left}
+  .tip{font-size:13px}
+}
+@media(min-width:1440px){.home-top{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}.home-top .tiles{grid-template-columns:repeat(3,1fr)}}
+@media(min-width:1024px){.home-top .hero{height:100%;box-sizing:border-box}}
+@media(min-width:1700px){.wrap{max-width:1480px}}

@@ -300,7 +300,7 @@ function renderHome() {
     ['Tickets for friends', sum(friends, m => m.friendPaid), 'var(--violet)'], ['Concessions & food', conc, 'var(--teal)']];
   const ptotal = sum(parts, p => p[1]);
   $('home').innerHTML = `
-    <div class="hero">
+    <div class="home-top"><div class="hero">
       <div class="left">
         <div class="period"><button class="step-btn" data-step="-1" aria-label="Previous period" ${periodList().indexOf(CS.period) <= 0 ? 'disabled' : ''}>${ICON.chevL}</button>${periodLabel()}<button class="step-btn" data-step="1" aria-label="Next period" ${CS.period === 'all' ? 'disabled' : ''}>${ICON.chev}</button></div>
         <div class="k">A-List Savings So Far</div>
@@ -311,7 +311,6 @@ function renderHome() {
         <circle cx="66" cy="66" r="54" fill="none" stroke="#ff7a6e" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct / 100)}"/></svg>
         <div class="c"><div><small>SAVINGS</small><b>${feeOk ? pct + '%' : '—'}</b></div></div></div>
     </div>
-    ${feeOk ? '' : `<p class="note" style="margin:10px 4px 0;color:#ffb3ab">${fees.set ? `Your saved A-List price starts ${MONTHS[+fees.from.slice(5) - 1]} ${fees.from.slice(0, 4)}, so membership before then isn't subtracted yet. ` : ''}Add your monthly price in <a href="#" id="setFee" style="color:var(--red)">Settings</a>.</p>`}
     <div class="tiles">
       ${tileHTML('ticket', 'Ticket Value', usd(ticketValue))}
       ${tileHTML('card', 'Subscription Fees', feeOk ? usd(fees.total) : (fees.total ? usd(fees.total) + ' *' : '—'))}
@@ -319,20 +318,21 @@ function renderHome() {
       ${tileHTML('clock', 'Hours Watched', withRt ? `${Math.floor(mins / 60)} h ${Math.round(mins % 60)} m` : '—')}
       ${tileHTML('dollar', 'Cost Per Movie', ms.length && feeOk ? usd(spent / ms.length) : '—')}
       ${tileHTML('glass', 'Cost Per Hour', hrs && feeOk ? usd(spent / hrs) : '—')}
-    </div>
+    </div></div>
+    ${feeOk ? '' : `<p class="note" style="margin:10px 4px 0;color:#ffb3ab">${fees.set ? `Your saved A-List price starts ${MONTHS[+fees.from.slice(5) - 1]} ${fees.from.slice(0, 4)}, so membership before then isn't subtracted yet. ` : ''}Add your monthly price in <a href="#" id="setFee" style="color:var(--red)">Settings</a>.</p>`}
     ${withRt && withRt < ms.length ? `<p class="note" style="margin:8px 4px 0">Hours use runtimes for ${withRt} of ${ms.length} movies.</p>` : (!withRt && ms.length ? `<p class="note" style="margin:8px 4px 0">Hours Watched and Cost Per Hour need movie runtimes — add a free TMDB key in Settings.</p>` : '')}
-    ${secHead('What I Watch', 'what', segHTML('fmt'))}
-    <div class="card">${vbars(fmt, CS.pct.fmt, k => FMT_COLOR[k] || 'var(--violet)')}</div>
-    ${secHead('Where I Watch', 'where')}
-    <div class="card">${hbars(th)}</div>
-    ${secHead('When I Watch', 'when')}
-    <div class="card line" id="homeLine"></div>
-    ${secHead('Money Spent')}
+    <div class="home-grid"><div class="blk">${secHead('What I Watch', 'what', segHTML('fmt'))}
+    <div class="card">${vbars(fmt, CS.pct.fmt, k => FMT_COLOR[k] || 'var(--violet)')}</div></div>
+    <div class="blk">${secHead('Where I Watch', 'where')}
+    <div class="card">${hbars(th)}</div></div>
+    <div class="blk">${secHead('When I Watch', 'when')}
+    <div class="card line" id="homeLine"></div></div>
+    <div class="blk">${secHead('Money Spent')}
     <div class="card">
       <div style="display:flex;height:16px;border-radius:6px;overflow:hidden;gap:2px;margin:4px 0 14px">${parts.filter(p => p[1] > 0).map(p => `<div data-tip="${esc(p[0])}: ${usd(p[1])}" style="flex:${p[1]};background:${p[2]}"></div>`).join('') || '<div style="flex:1;background:var(--card-2)"></div>'}</div>
       ${parts.map(p => `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)"><i style="width:10px;height:10px;border-radius:3px;background:${p[2]}"></i><span style="flex:1;color:var(--text-2)">${p[0]}</span><b style="font-variant-numeric:tabular-nums">${p[0] === 'A-List membership' && !fees.set ? '—' : usd(p[1])}</b></div>`).join('')}
       <div style="display:flex;padding:10px 0 0"><span style="flex:1;font-weight:700">Total spent</span><b>${usd(ptotal)}</b></div>
-    </div>`;
+    </div></div></div>`;
   bindCommon($('home'));
   const sf = $('setFee'); if (sf) sf.onclick = e => { e.preventDefault(); openSettings(); };
   drawLine($('homeLine'), ser.labels, ser.values, ser.keys.map((k, i) => `${k}: ${ser.values[i]} movies`));
@@ -394,7 +394,7 @@ function renderMovies() {
   $('movies').innerHTML = (CS.showUpcoming
     ? `<div class="rowlink" id="upToggle">${ICON.chevL}<span>Back to all movies</span><span class="sp"></span></div><h3 style="margin:0 4px 12px">Upcoming (${up.length})</h3>`
     : `<div class="rowlink" id="upToggle">${ICON.cal}<span>Upcoming Movies (${up.length})</span><span class="sp"></span>${ICON.chev}</div>`)
-    + (list.length ? list.slice(0, CS.movieLimit).map(movieCard).join('') : '<div class="empty">No movies match</div>')
+    + (list.length ? '<div class="mgrid">' + list.slice(0, CS.movieLimit).map(movieCard).join('') + '</div>' : '<div class="empty">No movies match</div>')
     + (list.length > CS.movieLimit ? `<button class="btn" id="more" style="width:100%">Show more (${list.length - CS.movieLimit})</button>` : '');
   bindCommon($('movies'));
   $('upToggle').onclick = () => { CS.showUpcoming = !CS.showUpcoming; renderMovies(); };
@@ -514,10 +514,10 @@ function renderScreens() {
   $('screens').innerHTML = `<div class="th-picker"><span>${esc(T)}</span>${ICON.down}<select id="thSel" aria-label="Choose theater">${theaters.map(t => `<option ${t === T ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
     <div class="notes" id="thNotes"><div class="k">Notes</div><div class="v">${tn ? esc(tn) : '<span class="muted">Tap to add notes about this theater</span>'}</div></div>
     <p class="note" style="margin:-8px 4px 16px">${here.length} visit${here.length === 1 ? '' : 's'} · ${rows.length} auditorium${rows.length === 1 ? '' : 's'}</p>
-    ${rows.map(r => `<div class="acard" data-aud="${esc(r.a)}">${poster(r.ms[0])}<div class="body"><h4>Auditorium ${esc(r.a)} • ${esc(r.fmt === 'Premium (PLF)' ? 'PLF' : r.fmt)}</h4>
+    <div class="agrid">${rows.map(r => `<div class="acard" data-aud="${esc(r.a)}">${poster(r.ms[0])}<div class="body"><h4>Auditorium ${esc(r.a)} • ${esc(r.fmt === 'Premium (PLF)' ? 'PLF' : r.fmt)}</h4>
       ${r.u.projector ? `<div class="ln">${esc(r.u.projector)}</div>` : ''}
       ${r.u.w && r.u.h ? `<div class="ln">Screen Size: ${(+r.u.w).toFixed(1)} ft × ${(+r.u.h).toFixed(1)} ft${r.u.ar ? ' · AR ' + esc(r.u.ar) : ''}</div>` : (r.u.ar ? `<div class="ln">AR ${esc(r.u.ar)}</div>` : '')}
-      ${r.seat ? `<div class="fav">Favorite Seat: ${esc(r.seat)}</div>` : ''}<div class="ln">${r.ms.length} movie${r.ms.length === 1 ? '' : 's'} here${r.u.notes ? ' · ' + esc(r.u.notes) : ''}</div></div><div class="chev">${ICON.chev.replace('<svg', '<svg width="18" height="18"')}</div></div>`).join('') || '<div class="empty">No auditoriums recorded yet. Tap + to add one.</div>'}`;
+      ${r.seat ? `<div class="fav">Favorite Seat: ${esc(r.seat)}</div>` : ''}<div class="ln">${r.ms.length} movie${r.ms.length === 1 ? '' : 's'} here${r.u.notes ? ' · ' + esc(r.u.notes) : ''}</div></div><div class="chev">${ICON.chev.replace('<svg', '<svg width="18" height="18"')}</div></div>`).join('') || '<div class="empty">No auditoriums recorded yet. Tap + to add one.</div>'}</div>`;
   $('thSel').onchange = e => { CS.screenTheater = e.target.value; renderScreens(); };
   $('thNotes').onclick = () => {
     sheet(`<div class="sheet-head"><h3>Theater notes</h3><button class="btn ghost" data-close aria-label="Close">✕</button></div><div class="form"><div class="field"><label>${esc(T)}</label><textarea id="tnText" placeholder="e.g. Auditoriums 17–24 are Dine-In">${esc(tn)}</textarea></div><button class="btn red" id="tnSave">Save</button></div>`);
