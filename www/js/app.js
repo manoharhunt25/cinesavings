@@ -171,7 +171,12 @@ function feeTotal() { // membership cost for the selected period
     const k = `${y}-${pad(mo)}`; const f = fees.filter(x => x.from <= k).pop(); if (f) { total += f.fee; months++; }
     mo++; if (mo > 12) { mo = 1; y++; }
   }
-  return { total, months, set: true };
+  // months in the period where you were watching with A-List but no price is saved yet
+  const al = CS.movies.filter(m => m.access === 'alist' && m.status === 'watched' && inPeriod(m));
+  const firstUse = al.length ? al.reduce((a, m) => m.date < a ? m.date : a, al[0].date) : null;
+  const missingFrom = firstUse ? `${firstUse.getFullYear()}-${pad(firstUse.getMonth() + 1)}` : null;
+  const incomplete = !!missingFrom && missingFrom < fees[0].from;
+  return { total, months, set: true, incomplete, missingFrom, from: fees[0].from };
 }
 const weekStart = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - (x.getDay() + 2) % 7); return x; }; // A-List weeks start Friday
 const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -279,7 +284,7 @@ function bindCommon(root) {
 /* ---------------- HOME ---------------- */
 function renderHome() {
   const ms = shown(), al = alistWatched(), fees = feeTotal();
-  const covered = sum(al, m => m.alistValue + m.feeWaived), savings = covered - fees.total;
+  const covered = sum(al, m => m.alistValue + m.feeWaived), savings = covered - fees.total, feeOk = fees.set && !fees.incomplete;
   const pct = covered ? Math.max(0, Math.min(100, Math.round(savings / covered * 100))) : 0;
   const ticketValue = sum(ms, m => m.access === 'alist' ? m.alistValue : m.price);
   const weeks4 = countBy(al, m => weekStart(m.date).getTime()).filter(w => w[1] >= 4).length;
@@ -299,23 +304,23 @@ function renderHome() {
       <div class="left">
         <div class="period"><button class="step-btn" data-step="-1" aria-label="Previous period" ${periodList().indexOf(CS.period) <= 0 ? 'disabled' : ''}>${ICON.chevL}</button>${periodLabel()}<button class="step-btn" data-step="1" aria-label="Next period" ${CS.period === 'all' ? 'disabled' : ''}>${ICON.chev}</button></div>
         <div class="k">A-List Savings So Far</div>
-        <div class="big">${usd(savings)}</div>
+        <div class="big">${usd(savings)}${feeOk ? '' : '<span style="font-size:.45em;vertical-align:super"> *</span>'}</div>
         <span class="chip">${ICON.cal.replace('<svg', '<svg width="16" height="16"')} 4 Movie Weeks: ${weeks4}</span>
       </div>
       <div class="ring" data-tip="Savings ÷ (ticket value + fees waived)"><svg viewBox="0 0 132 132"><circle cx="66" cy="66" r="54" fill="none" stroke="#ffffff22" stroke-width="12"/>
         <circle cx="66" cy="66" r="54" fill="none" stroke="#ff7a6e" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct / 100)}"/></svg>
-        <div class="c"><div><small>SAVINGS</small><b>${pct}%</b></div></div></div>
+        <div class="c"><div><small>SAVINGS</small><b>${feeOk ? pct + '%' : '—'}</b></div></div></div>
     </div>
-    ${fees.set ? '' : `<p class="note" style="margin:10px 4px 0">Add your A-List monthly fee in <a href="#" id="setFee" style="color:var(--red)">Settings</a> to subtract membership cost.</p>`}
+    ${feeOk ? '' : `<p class="note" style="margin:10px 4px 0;color:#ffb3ab">${fees.set ? `Your saved A-List price starts ${MONTHS[+fees.from.slice(5) - 1]} ${fees.from.slice(0, 4)}, so membership before then isn't subtracted yet. ` : ''}Add your monthly price in <a href="#" id="setFee" style="color:var(--red)">Settings</a>.</p>`}
     <div class="tiles">
       ${tileHTML('ticket', 'Ticket Value', usd(ticketValue))}
-      ${tileHTML('card', 'Subscription Fees', fees.set ? usd(fees.total) : '—')}
+      ${tileHTML('card', 'Subscription Fees', feeOk ? usd(fees.total) : (fees.total ? usd(fees.total) + ' *' : '—'))}
       ${tileHTML('film', 'Movies Watched', ms.length)}
       ${tileHTML('clock', 'Hours Watched', withRt ? `${Math.floor(mins / 60)} h ${Math.round(mins % 60)} m` : '—')}
-      ${tileHTML('dollar', 'Cost Per Movie', ms.length && (fees.set || spent) ? usd(spent / ms.length) : '—')}
-      ${tileHTML('glass', 'Cost Per Hour', hrs && (fees.set || spent) ? usd(spent / hrs) : '—')}
+      ${tileHTML('dollar', 'Cost Per Movie', ms.length && feeOk ? usd(spent / ms.length) : '—')}
+      ${tileHTML('glass', 'Cost Per Hour', hrs && feeOk ? usd(spent / hrs) : '—')}
     </div>
-    ${withRt && withRt < ms.length ? `<p class="note" style="margin:8px 4px 0">Hours use runtimes for ${withRt} of ${ms.length} movies.</p>` : (!withRt && ms.length ? `<p class="note" style="margin:8px 4px 0">Add a free TMDB key in Settings for posters, runtimes and genres.</p>` : '')}
+    ${withRt && withRt < ms.length ? `<p class="note" style="margin:8px 4px 0">Hours use runtimes for ${withRt} of ${ms.length} movies.</p>` : (!withRt && ms.length ? `<p class="note" style="margin:8px 4px 0">Hours Watched and Cost Per Hour need movie runtimes — add a free TMDB key in Settings.</p>` : '')}
     ${secHead('What I Watch', 'what', segHTML('fmt'))}
     <div class="card">${vbars(fmt, CS.pct.fmt, k => FMT_COLOR[k] || 'var(--violet)')}</div>
     ${secHead('Where I Watch', 'where')}
