@@ -1,8 +1,9 @@
 /* Cinesavings — loads the user's saved data (or the demo set), then starts the app. */
 (function () {
+  const V = '7'; // bump on every release so browsers fetch fresh files
   const loadScript = src => new Promise((ok, fail) => {
     const s = document.createElement('script');
-    s.src = src; s.onload = ok; s.onerror = () => fail(new Error('Could not load ' + src));
+    s.src = src + '?v=' + V; s.onload = ok; s.onerror = () => fail(new Error('Could not load ' + src));
     document.body.appendChild(s);
   });
 
@@ -27,6 +28,12 @@
 
   // Offline support when served over https (GitHub Pages / installed PWA).
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor && !window.__TAURI__) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // When a new version takes over, reload once so the page runs the new code.
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded) { reloaded = true; location.reload(); }
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   }
 })();

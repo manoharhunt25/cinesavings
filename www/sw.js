@@ -1,5 +1,5 @@
 /* Cinesavings service worker: cache the app shell so it opens offline. */
-const CACHE = 'cinesavings-v6';
+const CACHE = 'cinesavings-v7';
 const SHELL = ['./', 'index.html', 'config.js', 'css/styles.css', 'js/boot.js', 'js/parser.js', 'js/app.js', 'js/gmail.js',
   'data/demo-data.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
@@ -7,6 +7,6 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Prom
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return; // never cache Google/Gmail traffic
-  e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; })
-    .catch(() => caches.match(e.request)));
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; })
+    .catch(() => caches.match(e.request, { ignoreSearch: true })));
 });
