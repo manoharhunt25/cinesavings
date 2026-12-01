@@ -19,7 +19,7 @@ Cinesavings reads your AMC Theatres ticket emails, ignores cancelled reservation
 
 | | |
 |---|---|
-| 🏠 **Home** | A-List savings so far with savings ring, ticket value vs subscription fees, movies & hours watched, cost per movie / hour, 4-movie weeks, money-spent breakdown |
+| 🏠 **Home** | A-List savings so far with savings ring, ticket value vs subscription fees, movies & hours watched, cost per movie / hour, maxed-out A-List weeks (3/week before Jul 2026, 4/week after), money-spent breakdown |
 | 🎬 **What I Watch** | Format mix (# / %), 3D and PLF counts, favorite genre, top genres, languages, most rewatched |
 | 📅 **When I Watched** | Weekly streak (Fri–Thu A-List weeks), most days in a row, most in a day, double features, favorite day/time, movies per month, day × time heatmap |
 | 📍 **Where I Watch** | Theaters, favorite auditoriums and seat |

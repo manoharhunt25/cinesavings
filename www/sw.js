@@ -1,5 +1,5 @@
 /* Cinesavings service worker: cache the app shell so it opens offline. */
-const CACHE = 'cinesavings-v5';
+const CACHE = 'cinesavings-v6';
 const SHELL = ['./', 'index.html', 'config.js', 'css/styles.css', 'js/boot.js', 'js/parser.js', 'js/app.js', 'js/gmail.js',
   'data/demo-data.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));

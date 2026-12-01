@@ -180,6 +180,9 @@ function feeTotal() { // membership cost for the selected period
 }
 const weekStart = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - (x.getDay() + 2) % 7); return x; }; // A-List weeks start Friday
 const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+// A-List weekly reservation limit: 3 per week until July 2026, 4 per week after (by the week's Friday start)
+const LIMIT_CHANGE = new Date(2026, 6, 1).getTime();
+const weekLimit = t => t >= LIMIT_CHANGE ? 4 : 3;
 function countBy(a, f) { const m = new Map(); a.forEach(x => { const k = f(x); if (k == null || k === '') return; m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((x, y) => y[1] - x[1]); }
 function longestRun(sortedTimes, step) { let best = 0, cur = 0, prev = null; sortedTimes.forEach(t => { cur = prev != null && Math.round((t - prev) / step) === 1 ? cur + 1 : 1; best = Math.max(best, cur); prev = t; }); return best; }
 function habits(ms) {
@@ -287,7 +290,7 @@ function renderHome() {
   const covered = sum(al, m => m.alistValue + m.feeWaived), savings = covered - fees.total, feeOk = fees.set && !fees.incomplete;
   const pct = covered ? Math.max(0, Math.min(100, Math.round(savings / covered * 100))) : 0;
   const ticketValue = sum(ms, m => m.access === 'alist' ? m.alistValue : m.price);
-  const weeks4 = countBy(al, m => weekStart(m.date).getTime()).filter(w => w[1] >= 4).length;
+  const maxWeeks = countBy(al, m => weekStart(m.date).getTime()).filter(w => w[1] >= weekLimit(w[0])).length;
   const mins = sum(ms, runtime), withRt = ms.filter(m => runtime(m)).length;
   const spent = fees.total + sum(ms, m => m.myPaid + (m.concessions || 0));
   const hrs = mins / 60;
@@ -305,7 +308,7 @@ function renderHome() {
         <div class="period"><button class="step-btn" data-step="-1" aria-label="Previous period" ${periodList().indexOf(CS.period) <= 0 ? 'disabled' : ''}>${ICON.chevL}</button>${periodLabel()}<button class="step-btn" data-step="1" aria-label="Next period" ${CS.period === 'all' ? 'disabled' : ''}>${ICON.chev}</button></div>
         <div class="k">A-List Savings So Far</div>
         <div class="big">${usd(savings)}${feeOk ? '' : '<span style="font-size:.45em;vertical-align:super"> *</span>'}</div>
-        <span class="chip">${ICON.cal.replace('<svg', '<svg width="16" height="16"')} 4 Movie Weeks: ${weeks4}</span>
+        <span class="chip" data-tip="Weeks you used every A-List reservation: 3 a week until Jul 2026, 4 a week after">${ICON.cal.replace('<svg', '<svg width="16" height="16"')} Maxed-Out Weeks: ${maxWeeks}</span>
       </div>
       <div class="ring" data-tip="Savings ÷ (ticket value + fees waived)"><svg viewBox="0 0 132 132"><circle cx="66" cy="66" r="54" fill="none" stroke="#ffffff22" stroke-width="12"/>
         <circle cx="66" cy="66" r="54" fill="none" stroke="#ff7a6e" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct / 100)}"/></svg>
