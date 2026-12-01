@@ -17,6 +17,7 @@ function parseMessage(m){const subj=m.subject||'',t=cleanBody(m.plaintextBody);
   if(!/Order Number/.test(subj))return null;
   const order=(t.match(/Order Number:\s*\n?(\d+)/)||subj.match(/Number (\d+)/)||[])[1];
   const odate=(t.match(/Order Date:\s*([\d/]+)/)||[])[1]||'';const total=money((t.match(/Total Amount:\s*\$([\d.,]+)/)||[])[1]);const tax=money((t.match(/Order Tax Total:\s*\$([\d.,]+)/)||[])[1]);
+  const acct=((t.match(/^(.+?) - #\d{6,}/m)||[])[1]||'').trim();const acct2=acct.split(/\s+/).slice(0,2).join(' ');
   const blocks=t.split(/Ticket Confirmation#:\s*\n/).slice(1);const tix=[];
   blocks.forEach(b=>{const bl=b.split('\n');const si=bl.findIndex(l=>/^\d{1,2}:\d{2}(\s*[AP]M)?\s+\d{1,2}\/\d{1,2}\/\d{4}/.test(l));if(si<0)return;
     const title=bl[1].trim(),extra=bl.slice(2,si),theatre=(bl[si+1]||'').replace('AMC CLASSIC ','AMC ').trim();
@@ -25,10 +26,11 @@ function parseMessage(m){const subj=m.subject||'',t=cleanBody(m.plaintextBody);
     let an=0,as=0;for(const mm of seg.matchAll(/(\d+)\s+AMC Stubs A-List Savings:\s*-?\$([\d.,]+)/g)){an+=+mm[1];as+=money(mm[2])}
     const waived=money((seg.match(/Waived Convenience Fee:\s*\$([\d.,]+)/)||[])[1]);
     const aud=(seg.match(/Auditorium:\s*(\S+)/)||[])[1]||null,seats=((seg.match(/Reserved Seats:\s*(.+)/)||[])[1]||'').trim()||null;
+    const named=!!acct&&bl.slice(si,si+40).some(l=>{l=l.trim();return l===acct||(acct2&&l.startsWith(acct2)&&!/ - #/.test(l))});
     const unit=qty?gross/qty:0;let fmt='Standard',src='default';
     if(/IMAX/i.test(title)){fmt='IMAX';src='title'}else if(KNOWN[theatre+'|'+aud]){fmt=KNOWN[theatre+'|'+aud];src='auditorium'}else if(unit>=14&&unit>=(BASE.std[theatre]||unit)*1.3){fmt='Premium (PLF)';src='price'}
     const lang=(extra.map(e=>(e.match(/(\w+) Spoken with English Subtitles/)||[])[1]).find(Boolean))||'English';
     tix.push({title,showtime:parseShow(bl[si]),theatre,auditorium:aud,seats,format:fmt,format_source:src,language:lang,qty,alist_tickets:an,paid_tickets:qty-an,
-      ticket_price:Math.round(unit*100)/100,gross:Math.round(gross*100)/100,alist_savings:Math.round(as*100)/100,waived_fee:waived,special:/Fan Event|Early Access|Anniversary|Exclusive|Present/.test(title)})});
+      ticket_price:Math.round(unit*100)/100,gross:Math.round(gross*100)/100,alist_savings:named?Math.round(as*100)/100:0,waived_fee:named&&qty?Math.round(waived*an/qty*100)/100:0,mine:named,friend_seats:named?qty-an:qty,special:/Fan Event|Early Access|Anniversary|Exclusive|Present/.test(title)})});
   if(!tix.length){return{type:'other',rec:{order,date:odate,kind:/Popcorn Pass/.test(t)?'popcorn_pass':(/Food and Drink/.test(t)?'food':'other'),paid:total}}}
-  const n=tix.length;return{type:'order',rows:tix.map(x=>Object.assign(x,{order,order_date:odate,entourage:/Entourage/.test(subj),paid:Math.round(total/n*100)/100,tax:Math.round(tax/n*100)/100,status:'watched'}))}}
+  const n=tix.length;return{type:'order',rows:tix.map(x=>Object.assign(x,{order,order_date:odate,entourage:/Entourage/.test(subj),paid:Math.round(total/n*100)/100,friend_paid:Math.round(total/n*100)/100,tax:Math.round(tax/n*100)/100,status:'watched'}))}}

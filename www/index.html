@@ -29,14 +29,13 @@
     </div>
     <div class="grid">
       <div class="tile"><div class="k">Movies watched</div><div class="v" id="t-watched"></div><div class="s" id="t-unique"></div></div>
-      <div class="tile"><div class="k">Paid at checkout</div><div class="v" id="t-paid"></div><div class="s">tickets you paid for + tax</div></div>
+      <div class="tile"><div class="k">Bought for friends</div><div class="v" id="t-paid"></div><div class="s" id="t-paid-s">tickets for friends</div></div>
       <div class="tile"><div class="k">Avg ticket value</div><div class="v" id="t-avg"></div><div class="s">per showing you attended</div></div>
       <div class="tile"><div class="k">Upcoming</div><div class="v" id="t-cancel"></div><div class="s" id="t-upcoming"></div></div>
     </div>
     <div class="card">
       <h2>Movies per month</h2>
-      <p class="note">Bar colour shows how you got in. Hover a bar for details.</p>
-      <div class="legend"><span><i style="background:var(--series-1)"></i>A-List</span><span><i style="background:var(--series-2)"></i>Paid</span></div>
+      <p class="note">Movies you watched each month. Hover a bar for details.</p>
       <svg class="chart" id="c-monthly" height="220"></svg>
     </div>
     <div class="two">
@@ -82,14 +81,14 @@
     </div>
     <div class="card"><h2>A-List savings by month</h2><p class="note">Ticket value + waived fees</p><svg class="chart" id="c-savings" height="200"></svg></div>
 
-    <div class="sec-title">Paid tickets</div>
+    <div class="sec-title">Tickets for friends</div>
     <div class="grid">
-      <div class="tile"><div class="k">Paid at checkout</div><div class="v" id="p-total"></div><div class="s">incl. tax</div></div>
-      <div class="tile"><div class="k">Paid tickets</div><div class="v" id="p-n"></div><div class="s">seats bought with money</div></div>
-      <div class="tile"><div class="k">Paid-only visits</div><div class="v" id="p-visits"></div><div class="s">no A-List used</div></div>
+      <div class="tile"><div class="k">Spent on friends</div><div class="v" id="p-total"></div><div class="s">tickets incl. tax</div></div>
+      <div class="tile"><div class="k">Seats bought</div><div class="v" id="p-n"></div><div class="s">for friends</div></div>
+      <div class="tile"><div class="k">Orders</div><div class="v" id="p-visits"></div><div class="s">with a friend's ticket</div></div>
       <div class="tile"><div class="k">Other AMC purchases</div><div class="v" id="p-other"></div><div class="s">food / Popcorn Pass</div></div>
     </div>
-    <div class="card"><h2>Orders with a payment</h2><p class="note">Includes extra seats bought for friends on the same order</p><div style="overflow-x:auto"><table id="paid-table"></table></div></div>
+    <div class="card"><h2>Tickets you bought for friends</h2><p class="note">Tickets without your name on them; they don't count as your movies or savings</p><div style="overflow-x:auto"><table id="paid-table"></table></div></div>
   </section>
 
   <!-- THEATERS -->

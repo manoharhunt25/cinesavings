@@ -31,7 +31,8 @@ while day < dt.datetime(2026, 12, 20):
             showtime=when.isoformat(), theatre=th, auditorium=aud, seats=f"{random.choice('FGHJK')}{random.randint(8,16)}",
             format=fmt, format_source="auditorium" if fmt != "Standard" else "default", language=LANG.get(title, "English"),
             qty=qty, alist_tickets=alist, paid_tickets=paid_t, ticket_price=price, gross=round(price * qty, 2),
-            alist_savings=round(price * alist, 2), waived_fee=1.89 * qty if alist else 0, paid=paid, tax=0, special=False, status="watched"))
+            alist_savings=round(price * alist, 2), waived_fee=1.89 if alist else 0, paid=paid, tax=0, special=False, status="watched",
+            mine=bool(alist), friend_seats=paid_t, friend_paid=paid))
 data = dict(generated="2026-11-30", demo=True, rows=rows, other=[dict(order="9100000001", date="7/4/2026", kind="food", paid=14.5)],
             knownThreads=[], lastEmail="2000-01-01", std={})
 print(json.dumps(data, separators=(",", ":")))

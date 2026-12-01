@@ -32,9 +32,10 @@ let YEAR='All';
 const ycont=$('years');
 ['All',...allYears].forEach(y=>{const b=document.createElement('button');b.className='chip';b.textContent=y==='All'?'All time':y;b.setAttribute('aria-pressed',y===YEAR);b.onclick=()=>{YEAR=y;[...ycont.children].forEach(c=>c.setAttribute('aria-pressed',c===b));render()};ycont.appendChild(b)});
 
-function sel(){const w=D.showings.filter(s=>s.status==='watched'&&(YEAR==='All'||yearOf(s)===YEAR));
+function sel(){const w=D.showings.filter(s=>s.status==='watched'&&s.mine!==false&&(YEAR==='All'||yearOf(s)===YEAR));
+  const f=D.showings.filter(s=>(s.mine===false||s.friend_paid>0)&&(YEAR==='All'||yearOf(s)===YEAR));
   const c=D.cancelled.filter(s=>YEAR==='All'||(s.showtime||'').startsWith(YEAR));
-  const up=D.showings.filter(s=>s.status==='upcoming');return{w,c,up}}
+  const up=D.showings.filter(s=>s.status==='upcoming'&&s.mine!==false);return{w,c,up,f}}
 const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
 function count(a,f){const m=new Map();a.forEach(x=>{const k=f(x);m.set(k,(m.get(k)||0)+1)});return[...m.entries()].sort((a,b)=>b[1]-a[1])}
 
@@ -63,22 +64,22 @@ function stackedBars(svg,keys,series,tipFn,yFmt){ // series: [{name,color,vals:[
 function roundTop(x,y,w,h,r){if(h<=0)return'';r=Math.min(r,h);return`M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`}
 
 function render(){
-  const {w,c,up}=sel();
+  const {w,c,up,f}=sel();
   const alistSav=sum(w,s=>s.alist_savings),fees=sum(w,s=>s.waived_fee),saved=alistSav+fees;
-  const paid=sum(w,s=>s.paid);const uniq=new Set(w.map(s=>s.title)).size;
-  $('subtitle').textContent=BASE.demo?'Demo data · tap ⚙ to use your own':`${D.showings.length} showings · updated ${D.generated}`;
+  const paid=sum(f,s=>s.friend_paid);const uniq=new Set(w.map(s=>s.title)).size;
+  $('subtitle').textContent=BASE.demo?'Demo data · tap ⚙ to use your own':`${D.showings.filter(s=>s.mine!==false).length} of your movies · updated ${D.generated}`;
   $('h-saved').textContent=usd(saved);
   $('h-sub').textContent=`${usd(alistSav)} in tickets + ${usd(fees)} in waived fees across ${w.filter(s=>s.alist_tickets>0).length} A-List showings`;
   $('t-watched').textContent=w.length;$('t-unique').textContent=`${uniq} unique titles`;
-  $('t-paid').textContent=usd0(paid);
+  $('t-paid').textContent=usd0(paid);$('t-paid-s').textContent=`${sum(f,s=>s.friend_seats)} seats on ${f.length} orders`;
   const perShowVal=w.length?sum(w,s=>s.ticket_price)/w.length:0;$('t-avg').textContent=usd(perShowVal);
   $('t-cancel').textContent=up.length;$('t-upcoming').textContent='booked, not watched yet';
   // monthly
   const ks=months(w);const idx=Object.fromEntries(ks.map((k,i)=>[k,i]));
-  const A=ks.map(()=>0),P=ks.map(()=>0),SV=ks.map(()=>0);
-  w.forEach(s=>{const i=idx[s.showtime.slice(0,7)];if(s.alist_tickets>0)A[i]++;else P[i]++;SV[i]+=s.alist_savings+s.waived_fee});
-  stackedBars($('c-monthly'),ks,[{name:'A-List',color:'var(--series-1)',vals:A},{name:'Paid',color:'var(--series-2)',vals:P}],
-    i=>{const t=w.filter(s=>s.showtime.startsWith(ks[i]));return`<b>${mlabel(ks[i])}</b> · ${t.length} movies<br>A-List ${A[i]} · Paid ${P[i]}<br><span style="color:var(--text-muted)">${t.slice(0,4).map(s=>s.title).join(', ')}${t.length>4?'…':''}</span>`});
+  const A=ks.map(()=>0),SV=ks.map(()=>0);
+  w.forEach(s=>{const i=idx[s.showtime.slice(0,7)];A[i]++;SV[i]+=s.alist_savings+s.waived_fee});
+  stackedBars($('c-monthly'),ks,[{name:'Movies',color:'var(--series-1)',vals:A}],
+    i=>{const t=w.filter(s=>s.showtime.startsWith(ks[i]));return`<b>${mlabel(ks[i])}</b> · ${t.length} movies<br><span style="color:var(--text-muted)">${t.slice(0,4).map(s=>s.title).join(', ')}${t.length>4?'…':''}</span>`});
   stackedBars($('c-savings'),ks,[{name:'Saved',color:'var(--series-3)',vals:SV}],i=>`<b>${mlabel(ks[i])}</b><br>Saved ${usd(SV[i])}`,v=>'$'+v);
   // formats
   const fr=count(w,s=>s.format);const fcol=k=>FMT_COLOR[k]||'var(--series-4)';
@@ -100,9 +101,9 @@ function render(){
   $('a-n').textContent=w.filter(s=>s.alist_tickets>0).length;$('a-tix').textContent=usd0(alistSav);$('a-fee').textContent=usd0(fees);
   netCalc(saved);
   const paidRows=w.filter(s=>s.paid>0);
-  $('p-total').textContent=usd(paid);$('p-n').textContent=sum(w,s=>s.paid_tickets);$('p-visits').textContent=w.filter(s=>s.alist_tickets===0).length;
+  $('p-total').textContent=usd(paid);$('p-n').textContent=sum(f,s=>s.friend_seats);$('p-visits').textContent=f.length;
   const oth=D.other_purchases.filter(o=>YEAR==='All'||o.date.endsWith(YEAR));$('p-other').textContent=usd(sum(oth,o=>o.paid));
-  $('paid-table').innerHTML='<tr><th>Date</th><th>Movie</th><th class="r">Seats</th><th class="r">Paid</th></tr>'+paidRows.slice().reverse().map(s=>`<tr><td class="muted">${new Date(s.showtime).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'2-digit'})}</td><td>${s.title}<div class="muted" style="font-size:11px">${s.paid_tickets} paid${s.alist_tickets?` + ${s.alist_tickets} A-List`:''} · ${s.format}</div></td><td class="r">${s.qty}</td><td class="r">${usd(s.paid)}</td></tr>`).join('');
+  $('paid-table').innerHTML='<tr><th>Date</th><th>Movie</th><th class="r">Seats</th><th class="r">Paid</th></tr>'+f.slice().reverse().map(s=>`<tr><td class="muted">${new Date(s.showtime).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'2-digit'})}</td><td>${s.title}<div class="muted" style="font-size:11px">${s.mine!==false?'you went with A-List':'friends only'} · ${s.format}</div></td><td class="r">${s.friend_seats}</td><td class="r">${usd(s.friend_paid)}</td></tr>`).join('');
   renderMovies();renderInsights(w);renderTheaters(w);renderSpend(w,saved);
   $('foot').textContent=`${BASE.demo?'You are viewing demo data. Open ⚙ Data to connect Gmail or import your own file.':'Source: your AMC ticket emails. Sync pulls in new ones from Gmail.'} "Saved" = face value of tickets A-List covered plus convenience fees waived.`;
 }
@@ -117,24 +118,24 @@ $('fee').value=store.get('fee')||'';$('since').value=store.get('since')||'';
 
 // movies list
 let STATUS='watched';
-const sf=$('status-f');[['watched','Watched'],['upcoming','Upcoming'],['IMAX','IMAX'],['Dolby Cinema','Dolby'],['paid','Paid']].forEach(([k,l])=>{const b=document.createElement('button');b.className='chip';b.textContent=l;b.setAttribute('aria-pressed',k===STATUS);b.onclick=()=>{STATUS=k;[...sf.children].forEach(c=>c.setAttribute('aria-pressed',c===b));renderMovies()};sf.appendChild(b)});
+const sf=$('status-f');[['watched','Watched'],['upcoming','Upcoming'],['IMAX','IMAX'],['Dolby Cinema','Dolby'],['friends','For friends']].forEach(([k,l])=>{const b=document.createElement('button');b.className='chip';b.textContent=l;b.setAttribute('aria-pressed',k===STATUS);b.onclick=()=>{STATUS=k;[...sf.children].forEach(c=>c.setAttribute('aria-pressed',c===b));renderMovies()};sf.appendChild(b)});
 $('q').oninput=renderMovies;
 const hue=s=>{let h=0;for(const ch of s)h=(h*31+ch.charCodeAt(0))%360;return h};
 rebuild();
 function renderMovies(){const q=$('q').value.toLowerCase();
   let base=STATUS==='cancelled'?D.cancelled:D.showings;
   base=base.filter(s=>YEAR==='All'||(s.showtime||'').startsWith(YEAR));
-  if(STATUS==='watched'||STATUS==='upcoming')base=base.filter(s=>s.status===STATUS);
-  else if(STATUS==='paid')base=base.filter(s=>s.status==='watched'&&s.paid>0);
-  else if(STATUS!=='cancelled')base=base.filter(s=>s.status==='watched'&&s.format===STATUS);
+  if(STATUS==='watched'||STATUS==='upcoming')base=base.filter(s=>s.status===STATUS&&s.mine!==false);
+  else if(STATUS==='friends')base=base.filter(s=>s.mine===false||s.friend_paid>0);
+  else if(STATUS!=='cancelled')base=base.filter(s=>s.status==='watched'&&s.mine!==false&&s.format===STATUS);
   if(q)base=base.filter(s=>(s.title+' '+s.theatre).toLowerCase().includes(q));
   const list=base.slice().reverse();$('count').textContent=`${list.length} ${STATUS==='cancelled'?'cancelled tickets':'showings'}`;
   $('movies').innerHTML=list.slice(0,300).map(s=>{const d=new Date(s.showtime);const ini=s.title.replace(/[^A-Za-z0-9 ]/g,'').split(' ').filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase();
     const val=s.alist_savings+s.waived_fee;
     return`<div class="mv" data-id="${s._id}"><div class="poster" style="background:linear-gradient(160deg,hsl(${hue(s.title)} 60% 62%),hsl(${(hue(s.title)+40)%360} 55% 40%))">${ini}</div>
     <div><div class="ttl">${s.title}</div><div class="meta">${d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'})} · ${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}<br>${s.theatre.replace('AMC ','')}${s.auditorium?` · Aud ${s.auditorium}`:''}${s.seats?` · ${s.seats}`:''}</div>
-    <span class="tag fmt" data-k="${s.order}|${s.title}" title="Tap to change format" style="cursor:pointer">${s.format}${s.format_source==='default'||s.format_source==='price'?' ?':''}</span>${s.language!=='English'?`<span class="tag">${s.language}</span>`:''}${s.alist_tickets?'<span class="tag">A-List</span>':''}${s.paid_tickets?`<span class="tag">${s.paid_tickets} paid</span>`:''}${s.qty>1?`<span class="tag">${s.qty} seats</span>`:''}</div>
-    <div class="price">${STATUS==='cancelled'?'<div class="p2">cancelled</div>':`${val?`<div class="p1 saved">+${usd(val)}</div><div class="p2">saved</div>`:''}${s.paid?`<div class="p1">${usd(s.paid)}</div><div class="p2">paid</div>`:''}`}</div></div>`}).join('');
+    <span class="tag fmt" data-k="${s.order}|${s.title}" title="Tap to change format" style="cursor:pointer">${s.format}${s.format_source==='default'||s.format_source==='price'?' ?':''}</span>${s.language!=='English'?`<span class="tag">${s.language}</span>`:''}${s.alist_tickets?'<span class="tag">A-List</span>':''}${s.mine===false?'<span class="tag">for friends</span>':''}${s.mine!==false&&s.friend_seats?`<span class="tag">+${s.friend_seats} for friends</span>`:''}${s.qty>1?`<span class="tag">${s.qty} seats</span>`:''}</div>
+    <div class="price">${STATUS==='cancelled'?'<div class="p2">cancelled</div>':`${val?`<div class="p1 saved">+${usd(val)}</div><div class="p2">saved</div>`:''}${s.friend_paid?`<div class="p1">${usd(s.friend_paid)}</div><div class="p2">for friends</div>`:''}`}</div></div>`}).join('');
   $('movies').querySelectorAll('.mv').forEach(c=>c.onclick=()=>openDetail(+c.dataset.id));
   $('movies').querySelectorAll('.fmt').forEach(t=>t.onclick=(e)=>{e.stopPropagation();const opts=['Standard','IMAX','Dolby Cinema','Premium (PLF)'];const s=D.showings.concat(D.cancelled).find(x=>x.order+'|'+x.title===t.dataset.k);
     const nx=opts[(opts.indexOf(s.format)+1)%opts.length];s.format=nx;s.format_source='you';overrides[t.dataset.k]=nx;store.set('cs-fmt-overrides',JSON.stringify(overrides));render()})}
@@ -169,11 +170,11 @@ function renderInsights(w){
   const dbl=[...days.entries()].filter(([,a])=>a.length>1).reverse();
   $('c-double').innerHTML=dbl.length?dbl.slice(0,8).map(([k,a])=>`<div>${fmtDate(k+'T12:00')} <span class="muted">· ${a.map(x=>x.title).join(' + ')}</span></div>`).join('')+(dbl.length>8?`<div class="muted">+${dbl.length-8} more days</div>`:''):'<div class="muted">No double features in this period</div>';
   // tiles
-  const {fee,mo}=monthsCount();const spent=sum(w,s=>s.paid)+fee*mo;
+  const {fee,mo}=monthsCount();const spent=fee*mo;
   const fav=dow.indexOf(Math.max(...dow));const slotTot=[0,1,2,3].map(j=>sum(grid,r=>r[j]));const favSlot=slotTot.indexOf(Math.max(...slotTot));
   const mcount=count(w,s=>s.showtime.slice(0,7));
   $('hab-tiles').innerHTML=[
-    ['Cost per movie',w.length?usd(spent/w.length):'—',fee?'tickets paid + membership':'add your fee on Money for the full number'],
+    ['Cost per movie',w.length?usd(spent/w.length):'—',fee?'membership ÷ movies watched':'add your A-List fee on Money'],
     ['Favourite night',w.length?DOW[fav]:'—',w.length?`${SLOTS[favSlot].toLowerCase()} shows are your thing`:''],
     ['Double features',dbl.length,'days with 2+ movies'],
     ['Busiest month',mcount.length?mlabel(mcount[0][0]):'—',mcount.length?`${mcount[0][1]} movies`:'']]
@@ -198,17 +199,16 @@ function renderTheaters(w){
   $('th-list').querySelectorAll('.aud').forEach(h=>h.onclick=()=>{const k=h.dataset.aud;OPEN_AUD.has(k)?OPEN_AUD.delete(k):OPEN_AUD.add(k);renderTheaters(sel().w)});
 }
 function renderSpend(w,saved){
-  const {fee,mo}=monthsCount();let own=0,friends=0;
-  w.forEach(s=>{if(!s.paid)return;const extra=Math.max(0,s.qty-1),fp=s.paid_tickets?Math.min(s.paid_tickets,extra)/s.paid_tickets:0;friends+=s.paid*fp;own+=s.paid*(1-fp)});
+  const {fee,mo}=monthsCount();const friends=sum(sel().f,s=>s.friend_paid);
   const oth=D.other_purchases.filter(o=>YEAR==='All'||o.date.endsWith(YEAR));const food=sum(oth,o=>o.paid);
-  const parts=[['Membership',fee*mo,'var(--series-1)'],['Your paid tickets',own,'var(--series-2)'],["Friends' extra seats",friends,'var(--series-7)'],['Food & Popcorn Pass',food,'var(--series-3)']];
+  const parts=[['A-List membership',fee*mo,'var(--series-1)'],['Tickets for friends',friends,'var(--series-7)'],['Food & Popcorn Pass',food,'var(--series-3)']];
   const total=sum(parts,p=>p[1]);
   $('sp-note').textContent=fee?`Everything you've spent at AMC vs the ${usd0(saved+sum(w,s=>s.alist_tickets?0:0))} A-List saved you`:'Add your monthly A-List fee below to include membership cost';
   $('sp-legend').innerHTML=parts.map(p=>`<span><i style="background:${p[2]}"></i>${p[0]}</span>`).join('');
   $('sp-bar').innerHTML=parts.filter(p=>p[1]>0).map(p=>`<div data-t="${p[0]}: ${usd(p[1])}" style="flex:${p[1]};background:${p[2]}"></div>`).join('');
   $('sp-bar').querySelectorAll('div').forEach(d=>{d.onmousemove=e=>showTip(e,d.dataset.t);d.onmouseleave=hideTip});
-  $('sp-table').innerHTML=parts.map(p=>`<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${p[2]};margin-right:8px"></i>${p[0]}${p[0]==='Membership'&&fee?` <span class="muted">${mo} mo × ${usd(fee)}</span>`:''}</td><td class="r">${p[0]==='Membership'&&!fee?'—':usd(p[1])}</td></tr>`).join('')+
-    `<tr><td><b>Total spent</b></td><td class="r"><b>${usd(total)}</b></td></tr><tr><td>Ticket value + fees A-List covered</td><td class="r saved">${usd(saved)}</td></tr>`+
+  $('sp-table').innerHTML=parts.map(p=>`<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${p[2]};margin-right:8px"></i>${p[0]}${p[0]==='A-List membership'&&fee?` <span class="muted">${mo} mo × ${usd(fee)}</span>`:''}</td><td class="r">${p[0]==='A-List membership'&&!fee?'—':usd(p[1])}</td></tr>`).join('')+
+    `<tr><td><b>Total spent</b></td><td class="r"><b>${usd(total)}</b></td></tr><tr><td>Your tickets + fees A-List covered</td><td class="r saved">${usd(saved)}</td></tr>`+
     (fee?`<tr><td><b>${saved-fee*mo>=0?'Net saved':'Net cost'}</b> <span class="muted">savings − membership</span></td><td class="r"><b>${usd(Math.abs(saved-fee*mo))}</b></td></tr>`:'');
 }
 function allRows(){return D.showings.concat(D.cancelled)}
@@ -222,7 +222,7 @@ function openDetail(id){const s=allRows().find(r=>r._id===id);if(!s)return;const
     <div style="margin-top:8px"><span class="tag">${s.status}</span>${s.language!=='English'?`<span class="tag">${s.language}</span>`:''}${s.entourage?'<span class="tag">Entourage</span>':''}${s.special?'<span class="tag">Special event</span>':''}</div>
     <div class="kv"><div><div class="k">Theater</div><div class="v">${s.theatre.replace('AMC ','')}</div></div><div><div class="k">Auditorium · Seat</div><div class="v">${s.auditorium?'Aud '+s.auditorium:'—'}${s.seats?' · '+s.seats:''}</div></div>
     <div><div class="k">Ticket value</div><div class="v">${usd(s.ticket_price)}${s.qty>1?` <span class="muted" style="font-size:12px">× ${s.qty}</span>`:''}</div></div><div><div class="k">A-List saved</div><div class="v saved">${usd(s.alist_savings)}</div></div>
-    <div><div class="k">Fee waived</div><div class="v">${usd(s.waived_fee)}</div></div><div><div class="k">You paid</div><div class="v">${usd(s.paid)}${s.paid_tickets?` <span class="muted" style="font-size:12px">${s.paid_tickets} paid seat${s.paid_tickets>1?'s':''}</span>`:''}</div></div>
+    <div><div class="k">Fee waived</div><div class="v">${usd(s.waived_fee)}</div></div><div><div class="k">Paid for friends</div><div class="v">${usd(s.friend_paid||0)}${s.friend_seats?` <span class="muted" style="font-size:12px">${s.friend_seats} seat${s.friend_seats>1?'s':''}</span>`:''}</div></div>
     <div><div class="k">Times watched</div><div class="v">${same.length||'—'}</div></div><div><div class="k">Movies in this auditorium</div><div class="v">${inAud||'—'}</div></div></div>
     <div class="k muted" style="font-size:12px">Format ${s.format_source==='you'?'(set by you)':s.format_source==='default'?'(assumed — tap to fix)':'(detected from '+s.format_source+')'}</div>
     <div class="fmtpick">${opts.map(o=>`<button class="chip" data-f="${o}" aria-pressed="${o===s.format}">${o}</button>`).join('')}</div>

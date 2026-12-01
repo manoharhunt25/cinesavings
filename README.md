@@ -20,6 +20,7 @@ Cinesavings reads your AMC Theatres ticket emails, ignores cancelled reservation
 | | |
 |---|---|
 | 💰 **Savings tracker** | A-List ticket value + waived convenience fees, net of your membership fee |
+| 🎟️ **Your tickets vs friends'** | Only tickets with your name on them count as your movies and savings; tickets you buy for friends show up as spending |
 | 🎬 **Every showing** | Searchable list with theater, auditorium, seat, format and language |
 | 🔎 **Movie details** | Per-showing breakdown, rewatch count, IMDb & Letterboxd links, format correction |
 | 📊 **Insights** | Day × time-of-day heatmap, favorite night, rewatches, double features, cost per movie |
