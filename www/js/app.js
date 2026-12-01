@@ -1,239 +1,649 @@
-/* Cinesavings — dashboard UI. Data comes from window.CS_DATA (see js/boot.js). */
-let BASE=window.CS_DATA;
-var overrides={};try{overrides=JSON.parse(localStorage.getItem('cs-fmt-overrides')||'{}')}catch(e){}
-const D={generated:BASE.generated,showings:[],cancelled:[],other_purchases:[]};
-let EXTRA={rows:[],cancels:[],other:[],threads:[],lastEmail:BASE.lastEmail,syncedAt:null};
-try{const raw=localStorage.getItem('cs-extra');if(raw)EXTRA=Object.assign(EXTRA,JSON.parse(raw))}catch(e){}
-function ensureStd(){if(BASE.std&&Object.keys(BASE.std).length)return;const p={};BASE.rows.forEach(r=>{if(r.qty)(p[r.theatre]=p[r.theatre]||[]).push(r.ticket_price)});BASE.std={};for(const k in p){const a=p[k].sort((x,y)=>x-y);BASE.std[k]=a[Math.floor(a.length/2)]}}
-function rebuild(){ensureStd();
-  const now=new Date();
-  const cancelled=new Set(EXTRA.cancels);
-  const baseOrders=new Set(BASE.rows.map(r=>r.order));const seen=new Set();
-  const all=BASE.rows.concat(EXTRA.rows.filter(r=>{const k=r.order+'|'+r.title+'|'+r.showtime;if(baseOrders.has(r.order)||seen.has(k))return false;seen.add(k);return true})).map(r=>Object.assign({},r));
-  all.forEach(r=>{if(r.status==='cancelled'||cancelled.has(r.order))r.status='cancelled';else r.status=new Date(r.showtime)>now?'upcoming':'watched'});
-  all.sort((a,b)=>(a.showtime||'').localeCompare(b.showtime||''));
-  all.forEach((r,i)=>{r._id=i;const ov=(typeof overrides!=='undefined')&&overrides[r.order+'|'+r.title];if(ov){r.format=ov;r.format_source='you'}});
-  D.showings=all.filter(r=>r.status!=='cancelled');D.cancelled=[];
-  D.other_purchases=BASE.other.concat(EXTRA.other);
-  D.generated=EXTRA.syncedAt?EXTRA.syncedAt.slice(0,10):BASE.generated;
+/* Cinesavings — app logic (Home, What/When/Where I Watch, Movies, Screens, Settings).
+   Data: window.CS_DATA (emails, see boot.js) + local edits/manual entries in localStorage. */
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+};
+const sum = (a, f) => a.reduce((t, x) => t + (f(x) || 0), 0);
+const usd = n => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usd0 = n => (n < 0 ? '-' : '') + '$' + Math.round(Math.abs(n)).toLocaleString('en-US');
+const pad = n => String(n).padStart(2, '0');
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const SLOTS = ['Morning', 'Afternoon', 'Evening', 'Night'];
+const slotOf = h => h < 12 ? 0 : h < 17 ? 1 : h < 21 ? 2 : 3;
+const FORMATS = ['Standard', 'IMAX', 'Dolby Cinema', 'Premium (PLF)', 'Other'];
+const EXTRAS = ['3D', 'HFR', 'Laser', '70mm', 'D-BOX', '4DX', 'ScreenX', 'Dine-In'];
+const FMT_COLOR = { 'Standard': 'var(--red)', 'Dolby Cinema': 'var(--blue)', 'IMAX': 'var(--sky)', 'Premium (PLF)': 'var(--teal)', 'Other': 'var(--violet)' };
+const ICON = {
+  ticket: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M3 8a2 2 0 0 0 0 4v4h18v-4a2 2 0 0 1 0-4V4H3z" transform="translate(0 2)"/></svg>',
+  card: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>',
+  film: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16M9 3v18"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  dollar: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v12"/></svg>',
+  glass: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg>',
+  chevL: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>',
+  filter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>'
+};
+
+/* ---------------- state ---------------- */
+const CS = window.CS = {
+  base: window.CS_DATA,
+  extra: Object.assign({ rows: [], cancels: [], other: [], threads: [], lastEmail: (window.CS_DATA || {}).lastEmail || '2000-01-01', syncedAt: null }, store.get('cs-extra', {}) || {}),
+  user: Object.assign({ manual: [], edits: {}, auds: {}, theaters: {}, fees: [], tmdbKey: '', filter: 'alist', movieFilter: 'all', audSort: 'number' }, store.get('cs-user', {}) || {}),
+  tmdb: store.get('cs-tmdb', {}) || {},
+  period: 'all', tab: 'home', detail: null, showUpcoming: false, screenTheater: null, pct: { fmt: false }, movieLimit: 60,
+  movies: []
+};
+(function migrate() { // settings from v0.1
+  if (!CS.user.fees.length) {
+    try {
+      const fee = parseFloat(localStorage.getItem('fee')); const since = localStorage.getItem('since');
+      if (fee) CS.user.fees.push({ from: since || '', fee });
+    } catch (e) { }
+  }
+  CS.legacyFmt = store.get('cs-fmt-overrides', {}) || {};
+})();
+CS.save = function () {
+  store.set('cs-user', CS.user); store.set('cs-extra', CS.extra);
+  if (!CS.base.demo) store.set('cs-data', CS.base);
+};
+CS.status = t => { $('status').textContent = t || ''; };
+
+/* ---------------- titles & TMDB ---------------- */
+function cleanTitle(t) {
+  return String(t || '')
+    .replace(/\s*[-–:]\s*(the\s+)?imax(\s+experience)?\b.*$/i, '')
+    .replace(/\b(IMAX|RealD|Early Access|Fan Event|Fan First|Opening Night|Advance Screening|Sneak Peek|Encore|Re-?release)\b.*$/i, '')
+    .replace(/\b\d+(st|nd|rd|th) Anniversary\b.*$/i, '')
+    .replace(/\s*\((?:[^)]*)\)/g, '').replace(/\s*\b3D\b/i, '')
+    .replace(/[\s\-–:]+$/, '').replace(/\s+/g, ' ').trim();
 }
-rebuild();
-const $=id=>document.getElementById(id);
-const usd=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-const usd0=n=>'$'+Math.round(n).toLocaleString('en-US');
-const FMT_COLOR={'IMAX':'var(--series-1)','Dolby Cinema':'var(--series-7)','Premium (PLF)':'var(--series-3)','Standard':'#6b6a64'};
-const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-const tip=$('tip');
-function showTip(e,html){tip.innerHTML=html;tip.style.opacity=1;const x=Math.min(e.clientX+14,innerWidth-250);tip.style.left=x+'px';tip.style.top=(e.clientY+14)+'px'}
-function hideTip(){tip.style.opacity=0}
-const yearOf=s=>s.showtime.slice(0,4);
-const allYears=[...new Set(D.showings.map(yearOf))].sort();
-let YEAR='All';
-const ycont=$('years');
-['All',...allYears].forEach(y=>{const b=document.createElement('button');b.className='chip';b.textContent=y==='All'?'All time':y;b.setAttribute('aria-pressed',y===YEAR);b.onclick=()=>{YEAR=y;[...ycont.children].forEach(c=>c.setAttribute('aria-pressed',c===b));render()};ycont.appendChild(b)});
+const normTitle = t => cleanTitle(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const tkey = m => m.tmdbId ? 'id:' + m.tmdbId : normTitle(m.title) + '|' + String(m.showtime || '').slice(0, 4);
+const info = m => CS.tmdb[tkey(m)] || null;
+const posterUrl = (m, size) => { const i = info(m); return i && i.poster ? `https://image.tmdb.org/t/p/${size || 'w342'}${i.poster}` : ''; };
+const runtime = m => (info(m) || {}).runtime || 0;
 
-function sel(){const w=D.showings.filter(s=>s.status==='watched'&&s.mine!==false&&(YEAR==='All'||yearOf(s)===YEAR));
-  const f=D.showings.filter(s=>(s.mine===false||s.friend_paid>0)&&(YEAR==='All'||yearOf(s)===YEAR));
-  const c=D.cancelled.filter(s=>YEAR==='All'||(s.showtime||'').startsWith(YEAR));
-  const up=D.showings.filter(s=>s.status==='upcoming'&&s.mine!==false);return{w,c,up,f}}
-const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
-function count(a,f){const m=new Map();a.forEach(x=>{const k=f(x);m.set(k,(m.get(k)||0)+1)});return[...m.entries()].sort((a,b)=>b[1]-a[1])}
+const TMDB = {
+  async req(path) {
+    const k = (CS.user.tmdbKey || '').trim(); if (!k) throw new Error('no_key');
+    const bearer = k.length > 40;
+    const url = 'https://api.themoviedb.org/3/' + path + (bearer ? '' : (path.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(k));
+    const r = await fetch(url, bearer ? { headers: { Authorization: 'Bearer ' + k, accept: 'application/json' } } : {});
+    if (r.status === 401) throw new Error('bad_key');
+    if (!r.ok) throw new Error('tmdb_' + r.status);
+    return r.json();
+  },
+  search(q) { return this.req('search/movie?include_adult=false&query=' + encodeURIComponent(q)).then(j => j.results || []); },
+  pick(results, year) {
+    if (!results.length) return null;
+    const near = results.slice(0, 10).filter(r => { const y = +(r.release_date || '').slice(0, 4); return y && y >= year - 1 && y <= year; });
+    return (near.sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0]) || results[0];
+  },
+  async lookup(m) {
+    const year = +String(m.showtime || '').slice(0, 4) || new Date().getFullYear();
+    let id = m.tmdbId;
+    if (!id) {
+      const t = cleanTitle(m.title);
+      let res = await this.search(t);
+      if (!res.length && t.includes(' - ')) res = await this.search(t.split(' - ')[0]);
+      if (!res.length && t.includes(':')) res = await this.search(t.split(':')[0]);
+      const best = this.pick(res, year); if (!best) return { none: true };
+      id = best.id;
+    }
+    const d = await this.req('movie/' + id);
+    return { id: d.id, title: d.title, poster: d.poster_path || '', runtime: d.runtime || 0, genres: (d.genres || []).map(g => g.name), imdb: d.imdb_id || '', year: (d.release_date || '').slice(0, 4) };
+  },
+  async enrich(onProgress) {
+    const todo = new Map();
+    CS.movies.forEach(m => { const k = tkey(m); if (!CS.tmdb[k] && !todo.has(k)) todo.set(k, m); });
+    const list = [...todo.entries()]; let done = 0, found = 0;
+    const worker = async () => {
+      while (list.length) {
+        const [k, m] = list.shift();
+        try { const r = await TMDB.lookup(m); CS.tmdb[k] = r; if (!r.none) found++; }
+        catch (e) { if (e.message === 'bad_key' || e.message === 'no_key') throw e; }
+        done++; onProgress && onProgress(done, todo.size);
+        if (done % 10 === 0) store.set('cs-tmdb', CS.tmdb);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    store.set('cs-tmdb', CS.tmdb);
+    return { total: todo.size, found };
+  }
+};
 
-function hbars(el,rows,colorFn,fmtVal){const max=Math.max(...rows.map(r=>r[1]),1);const tot=sum(rows,r=>r[1]);
-  el.innerHTML=rows.map(([k,v])=>`<div class="hbar" data-k="${k}" data-v="${v}"><div class="nm" title="${k}">${k}</div><div class="t"><div class="f" style="width:${Math.max(v/max*100,1.5)}%;background:${colorFn(k)}"></div></div><div class="n">${fmtVal?fmtVal(v):v}</div></div>`).join('');
-  el.querySelectorAll('.hbar').forEach(r=>{r.onmousemove=e=>showTip(e,`<b>${r.dataset.k}</b><br>${r.dataset.v} showings · ${(r.dataset.v/tot*100).toFixed(0)}%`);r.onmouseleave=hideTip})}
-
-function months(w){if(!w.length)return[];const a=w[0].showtime.slice(0,7),b=w[w.length-1].showtime.slice(0,7);const out=[];let [y,m]=a.split('-').map(Number);
-  while(`${y}-${String(m).padStart(2,'0')}`<=b){out.push(`${y}-${String(m).padStart(2,'0')}`);m++;if(m>12){m=1;y++}}return out}
-const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const mlabel=k=>MN[+k.slice(5)-1]+" '"+k.slice(2,4);
-
-function stackedBars(svg,keys,series,tipFn,yFmt){ // series: [{name,color,vals:[]}]
-  const W=svg.clientWidth||svg.parentNode.clientWidth-32;if(W<=0)return;const H=+svg.getAttribute('height'),L=34,B=24,T=8;
-  const tot=keys.map((_,i)=>sum(series,s=>s.vals[i]));const max=Math.max(...tot,1);
-  const stp=yFmt?Math.ceil(max/4/25)*25:Math.max(1,Math.ceil(max/4));const nice=stp*4;const n=keys.length,bw=(W-L)/n,gap=Math.min(2,bw*.2);
-  let g=`<g>`;for(let i=0;i<=4;i++){const v=nice*i/4,y=T+(H-B-T)*(1-i/4);g+=`<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="1"/><text x="${L-6}" y="${y+4}" text-anchor="end">${yFmt?yFmt(v):v}</text>`}
-  const every=Math.ceil(n/(W/58));
-  keys.forEach((k,i)=>{let y0=H-B;const x=L+i*bw+gap/2,w=Math.max(bw-gap,1);
-    series.forEach((s,si)=>{const v=s.vals[i];if(!v)return;const h=(H-B-T)*v/nice;const top=si===series.length-1||series.slice(si+1).every(t=>!t.vals[i]);
-      const r=top?Math.min(4,w/2):0;y0-=h;g+=`<path d="${roundTop(x,y0,w,Math.max(h-(si>0?2:0),0),r)}" fill="${s.color}"/>`;y0-=0});
-    if(i%every===0)g+=`<text x="${x+w/2}" y="${H-6}" text-anchor="middle">${mlabel(k)}</text>`;
-    g+=`<rect class="hit" data-i="${i}" x="${L+i*bw}" y="${T}" width="${bw}" height="${H-B-T}" fill="transparent"/>`});
-  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=g+'</g>';
-  svg.querySelectorAll('.hit').forEach(r=>{r.onmousemove=e=>showTip(e,tipFn(+r.dataset.i));r.onmouseleave=hideTip})}
-function roundTop(x,y,w,h,r){if(h<=0)return'';r=Math.min(r,h);return`M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`}
-
-function render(){
-  const {w,c,up,f}=sel();
-  const alistSav=sum(w,s=>s.alist_savings),fees=sum(w,s=>s.waived_fee),saved=alistSav+fees;
-  const paid=sum(f,s=>s.friend_paid);const uniq=new Set(w.map(s=>s.title)).size;
-  $('subtitle').textContent=BASE.demo?'Demo data · tap ⚙ to use your own':`${D.showings.filter(s=>s.mine!==false).length} of your movies · updated ${D.generated}`;
-  $('h-saved').textContent=usd(saved);
-  $('h-sub').textContent=`${usd(alistSav)} in tickets + ${usd(fees)} in waived fees across ${w.filter(s=>s.alist_tickets>0).length} A-List showings`;
-  $('t-watched').textContent=w.length;$('t-unique').textContent=`${uniq} unique titles`;
-  $('t-paid').textContent=usd0(paid);$('t-paid-s').textContent=`${sum(f,s=>s.friend_seats)} seats on ${f.length} orders`;
-  const perShowVal=w.length?sum(w,s=>s.ticket_price)/w.length:0;$('t-avg').textContent=usd(perShowVal);
-  $('t-cancel').textContent=up.length;$('t-upcoming').textContent='booked, not watched yet';
-  // monthly
-  const ks=months(w);const idx=Object.fromEntries(ks.map((k,i)=>[k,i]));
-  const A=ks.map(()=>0),SV=ks.map(()=>0);
-  w.forEach(s=>{const i=idx[s.showtime.slice(0,7)];A[i]++;SV[i]+=s.alist_savings+s.waived_fee});
-  stackedBars($('c-monthly'),ks,[{name:'Movies',color:'var(--series-1)',vals:A}],
-    i=>{const t=w.filter(s=>s.showtime.startsWith(ks[i]));return`<b>${mlabel(ks[i])}</b> · ${t.length} movies<br><span style="color:var(--text-muted)">${t.slice(0,4).map(s=>s.title).join(', ')}${t.length>4?'…':''}</span>`});
-  stackedBars($('c-savings'),ks,[{name:'Saved',color:'var(--series-3)',vals:SV}],i=>`<b>${mlabel(ks[i])}</b><br>Saved ${usd(SV[i])}`,v=>'$'+v);
-  // formats
-  const fr=count(w,s=>s.format);const fcol=k=>FMT_COLOR[k]||'var(--series-4)';
-  hbars($('c-fmt-mini'),fr,fcol);hbars($('c-fmt'),fr,fcol);
-  hbars($('c-theatre'),count(w,s=>s.theatre.replace('AMC ','')).slice(0,6),()=>'var(--series-1)');
-  hbars($('c-lang'),count(w,s=>s.language),k=>k==='English'?'#6b6a64':'var(--series-5)');
-  const plf=w.filter(s=>s.format!=='Standard');
-  $('fmt-tiles').innerHTML=[['Premium showings',plf.length,`${w.length?Math.round(plf.length/w.length*100):0}% of everything`],
-    ['IMAX',w.filter(s=>s.format==='IMAX').length,'favourite premium screen'],['Dolby Cinema',w.filter(s=>s.format==='Dolby Cinema').length,'Dolby screenings'],
-    ['Special events',w.filter(s=>s.special).length,'fan events, re-releases, early access']]
-    .map(([k,v,s])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
-  $('fmt-note').textContent='AMC receipts don\'t print the format, so it\'s worked out from the auditorium (listed in config.js), the title, or a premium price. Tap a movie to correct it.';
-  const qk=[...new Set(w.map(s=>s.showtime.slice(0,4)+'-Q'+(Math.floor((+s.showtime.slice(5,7)-1)/3)+1)))].sort();
-  const F=['IMAX','Dolby Cinema','Premium (PLF)'];
-  $('fmt-legend').innerHTML=F.map(f=>`<span><i style="background:${FMT_COLOR[f]}"></i>${f}</span>`).join('');
-  const qser=F.map(f=>({name:f,color:FMT_COLOR[f],vals:qk.map(q=>w.filter(s=>s.format===f&&(s.showtime.slice(0,4)+'-Q'+(Math.floor((+s.showtime.slice(5,7)-1)/3)+1))===q).length)}));
-  stackedBars($('c-fmt-time'),qk.map(q=>q.slice(0,4)+'-'+String((+q.slice(-1)-1)*3+1).padStart(2,'0')),qser,i=>`<b>${qk[i]}</b><br>`+qser.map(s=>`${s.name}: ${s.vals[i]}`).join('<br>'));
-  // money
-  $('a-n').textContent=w.filter(s=>s.alist_tickets>0).length;$('a-tix').textContent=usd0(alistSav);$('a-fee').textContent=usd0(fees);
-  netCalc(saved);
-  const paidRows=w.filter(s=>s.paid>0);
-  $('p-total').textContent=usd(paid);$('p-n').textContent=sum(f,s=>s.friend_seats);$('p-visits').textContent=f.length;
-  const oth=D.other_purchases.filter(o=>YEAR==='All'||o.date.endsWith(YEAR));$('p-other').textContent=usd(sum(oth,o=>o.paid));
-  $('paid-table').innerHTML='<tr><th>Date</th><th>Movie</th><th class="r">Seats</th><th class="r">Paid</th></tr>'+f.slice().reverse().map(s=>`<tr><td class="muted">${new Date(s.showtime).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'2-digit'})}</td><td>${s.title}<div class="muted" style="font-size:11px">${s.mine!==false?'you went with A-List':'friends only'} · ${s.format}</div></td><td class="r">${s.friend_seats}</td><td class="r">${usd(s.friend_paid)}</td></tr>`).join('');
-  renderMovies();renderInsights(w);renderTheaters(w);renderSpend(w,saved);
-  $('foot').textContent=`${BASE.demo?'You are viewing demo data. Open ⚙ Data to connect Gmail or import your own file.':'Source: your AMC ticket emails. Sync pulls in new ones from Gmail.'} "Saved" = face value of tickets A-List covered plus convenience fees waived.`;
+/* ---------------- movies model ---------------- */
+function emailMovie(r) {
+  const mine = r.mine !== false, alist = mine && r.alist_tickets > 0;
+  const access = !mine ? 'friends' : alist ? 'alist' : 'paid';
+  let myPaid = 0, friendPaid = 0;
+  if (access === 'paid') { myPaid = r.qty ? r.paid / r.qty : r.paid; friendPaid = r.paid - myPaid; }
+  else friendPaid = r.friend_paid != null ? r.friend_paid : r.paid;
+  const m = {
+    id: 'e:' + r.order + '|' + r.title + '|' + r.showtime, source: 'email', order: r.order, title: r.title, showtime: r.showtime,
+    theatre: r.theatre, auditorium: r.auditorium || '', seats: r.seats || '', format: r.format || 'Standard', formatSource: r.format_source || '',
+    extras: /\b3D\b/i.test(r.title) ? ['3D'] : [], language: r.language || 'English', mine, access, qty: r.qty || 1,
+    price: r.ticket_price || 0, alistValue: alist ? (r.alist_savings || r.ticket_price || 0) : 0, feeWaived: alist ? (r.waived_fee || 0) : 0,
+    myPaid, friendPaid: friendPaid || 0, friendSeats: r.friend_seats != null ? r.friend_seats : (r.qty || 1) - (r.alist_tickets || 0),
+    concessions: 0, notes: ''
+  };
+  const lf = CS.legacyFmt[r.order + '|' + r.title]; if (lf) { m.format = lf; m.formatSource = 'you'; }
+  return m;
 }
-function netCalc(saved){const fee=parseFloat($('fee').value),since=$('since').value;
-  if(!fee||!since){$('a-net').textContent='—';$('a-net-s').textContent='enter your fee below';return}
-  const [sy,sm]=since.split('-').map(Number);let start=new Date(sy,sm-1,1),end=new Date();
-  if(YEAR!=='All'){const ys=new Date(+YEAR,0,1),ye=new Date(+YEAR,11,31);if(ys>start)start=ys;if(ye<end)end=ye}
-  const mo=Math.max(0,(end.getFullYear()-start.getFullYear())*12+end.getMonth()-start.getMonth()+1);const cost=mo*fee;
-  $('a-net').textContent=usd0(saved-cost);$('a-net-s').textContent=`${mo} months × ${usd(fee)} = ${usd0(cost)}`}
-$('fee').value=store.get('fee')||'';$('since').value=store.get('since')||'';
-['fee','since'].forEach(id=>$(id).oninput=()=>{store.set(id,$(id).value);render()});
-
-// movies list
-let STATUS='watched';
-const sf=$('status-f');[['watched','Watched'],['upcoming','Upcoming'],['IMAX','IMAX'],['Dolby Cinema','Dolby'],['friends','For friends']].forEach(([k,l])=>{const b=document.createElement('button');b.className='chip';b.textContent=l;b.setAttribute('aria-pressed',k===STATUS);b.onclick=()=>{STATUS=k;[...sf.children].forEach(c=>c.setAttribute('aria-pressed',c===b));renderMovies()};sf.appendChild(b)});
-$('q').oninput=renderMovies;
-const hue=s=>{let h=0;for(const ch of s)h=(h*31+ch.charCodeAt(0))%360;return h};
-rebuild();
-function renderMovies(){const q=$('q').value.toLowerCase();
-  let base=STATUS==='cancelled'?D.cancelled:D.showings;
-  base=base.filter(s=>YEAR==='All'||(s.showtime||'').startsWith(YEAR));
-  if(STATUS==='watched'||STATUS==='upcoming')base=base.filter(s=>s.status===STATUS&&s.mine!==false);
-  else if(STATUS==='friends')base=base.filter(s=>s.mine===false||s.friend_paid>0);
-  else if(STATUS!=='cancelled')base=base.filter(s=>s.status==='watched'&&s.mine!==false&&s.format===STATUS);
-  if(q)base=base.filter(s=>(s.title+' '+s.theatre).toLowerCase().includes(q));
-  const list=base.slice().reverse();$('count').textContent=`${list.length} ${STATUS==='cancelled'?'cancelled tickets':'showings'}`;
-  $('movies').innerHTML=list.slice(0,300).map(s=>{const d=new Date(s.showtime);const ini=s.title.replace(/[^A-Za-z0-9 ]/g,'').split(' ').filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase();
-    const val=s.alist_savings+s.waived_fee;
-    return`<div class="mv" data-id="${s._id}"><div class="poster" style="background:linear-gradient(160deg,hsl(${hue(s.title)} 60% 62%),hsl(${(hue(s.title)+40)%360} 55% 40%))">${ini}</div>
-    <div><div class="ttl">${s.title}</div><div class="meta">${d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'})} · ${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}<br>${s.theatre.replace('AMC ','')}${s.auditorium?` · Aud ${s.auditorium}`:''}${s.seats?` · ${s.seats}`:''}</div>
-    <span class="tag fmt" data-k="${s.order}|${s.title}" title="Tap to change format" style="cursor:pointer">${s.format}${s.format_source==='default'||s.format_source==='price'?' ?':''}</span>${s.language!=='English'?`<span class="tag">${s.language}</span>`:''}${s.alist_tickets?'<span class="tag">A-List</span>':''}${s.mine===false?'<span class="tag">for friends</span>':''}${s.mine!==false&&s.friend_seats?`<span class="tag">+${s.friend_seats} for friends</span>`:''}${s.qty>1?`<span class="tag">${s.qty} seats</span>`:''}</div>
-    <div class="price">${STATUS==='cancelled'?'<div class="p2">cancelled</div>':`${val?`<div class="p1 saved">+${usd(val)}</div><div class="p2">saved</div>`:''}${s.friend_paid?`<div class="p1">${usd(s.friend_paid)}</div><div class="p2">for friends</div>`:''}`}</div></div>`}).join('');
-  $('movies').querySelectorAll('.mv').forEach(c=>c.onclick=()=>openDetail(+c.dataset.id));
-  $('movies').querySelectorAll('.fmt').forEach(t=>t.onclick=(e)=>{e.stopPropagation();const opts=['Standard','IMAX','Dolby Cinema','Premium (PLF)'];const s=D.showings.concat(D.cancelled).find(x=>x.order+'|'+x.title===t.dataset.k);
-    const nx=opts[(opts.indexOf(s.format)+1)%opts.length];s.format=nx;s.format_source='you';overrides[t.dataset.k]=nx;store.set('cs-fmt-overrides',JSON.stringify(overrides));render()})}
-
-document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav.tabs button').forEach(x=>x.removeAttribute('aria-current'));b.setAttribute('aria-current','page');
-  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+b.dataset.v));scrollTo(0,0);render()});
-addEventListener('resize',()=>{clearTimeout(window._rt);window._rt=setTimeout(render,150)});
-
-
-/* ---------- insights, theaters, spend, detail ---------- */
-const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];const SLOTS=['Morning','Afternoon','Evening','Late'];
-const slotOf=h=>h<12?0:h<17?1:h<21?2:3;
-const normTitle=t=>t.toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\b(imax|exclusive|early access|fan event|screening|re release|\d+(st|nd|rd|th) anniversary)\b/g,'').trim();
-const fmtDate=s=>new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
-function monthsCount(){const fee=parseFloat($('fee').value),since=$('since').value;if(!fee||!since)return{fee:0,mo:0};const[sy,sm]=since.split('-').map(Number);let start=new Date(sy,sm-1,1),end=new Date();
-  if(YEAR!=='All'){const ys=new Date(+YEAR,0,1),ye=new Date(+YEAR,11,31);if(ys>start)start=ys;if(ye<end)end=ye}
-  return{fee,mo:Math.max(0,(end.getFullYear()-start.getFullYear())*12+end.getMonth()-start.getMonth()+1)}}
-function renderInsights(w){
-  const grid=Array.from({length:7},()=>[0,0,0,0]),dow=[0,0,0,0,0,0,0];
-  w.forEach(s=>{const d=new Date(s.showtime);grid[d.getDay()][slotOf(d.getHours())]++;dow[d.getDay()]++});
-  const mx=Math.max(1,...grid.flat());
-  $('c-heat').innerHTML='<div class="heat"><div></div>'+SLOTS.map(x=>`<div style="text-align:center">${x}</div>`).join('')+
-    [1,2,3,4,5,6,0].map(d=>`<div style="align-self:center">${DOW[d]}</div>`+grid[d].map((v,j)=>{const a=v/mx;return`<div class="c" data-t="${DOW[d]} ${SLOTS[j].toLowerCase()}: ${v} showings" style="background:rgba(227,38,46,${v?0.15+a*0.85:0.04})">${v||''}</div>`}).join('')).join('')+'</div>';
-  $('c-heat').querySelectorAll('.c').forEach(c=>{c.onmousemove=e=>showTip(e,c.dataset.t);c.onmouseleave=hideTip});
-  hbars($('c-dow'),[1,2,3,4,5,6,0].map(d=>[DOW[d],dow[d]]),()=>'var(--series-1)');
-  // rewatches
-  const by=new Map();w.forEach(s=>{const k=normTitle(s.title);if(!by.has(k))by.set(k,[]);by.get(k).push(s)});
-  const rw=[...by.values()].filter(a=>a.length>1).sort((a,b)=>b.length-a.length);
-  $('c-rewatch').innerHTML=rw.length?rw.slice(0,10).map(a=>`<div>${a[0].title} <span class="muted">× ${a.length} · ${[...new Set(a.map(x=>x.format))].join(', ')}</span></div>`).join('')+(rw.length>10?`<div class="muted">+${rw.length-10} more</div>`:''):'<div class="muted">No rewatches in this period</div>';
-  // double features
-  const days=new Map();w.forEach(s=>{const k=s.showtime.slice(0,10);if(!days.has(k))days.set(k,[]);days.get(k).push(s)});
-  const dbl=[...days.entries()].filter(([,a])=>a.length>1).reverse();
-  $('c-double').innerHTML=dbl.length?dbl.slice(0,8).map(([k,a])=>`<div>${fmtDate(k+'T12:00')} <span class="muted">· ${a.map(x=>x.title).join(' + ')}</span></div>`).join('')+(dbl.length>8?`<div class="muted">+${dbl.length-8} more days</div>`:''):'<div class="muted">No double features in this period</div>';
-  // tiles
-  const {fee,mo}=monthsCount();const spent=fee*mo;
-  const fav=dow.indexOf(Math.max(...dow));const slotTot=[0,1,2,3].map(j=>sum(grid,r=>r[j]));const favSlot=slotTot.indexOf(Math.max(...slotTot));
-  const mcount=count(w,s=>s.showtime.slice(0,7));
-  $('hab-tiles').innerHTML=[
-    ['Cost per movie',w.length?usd(spent/w.length):'—',fee?'membership ÷ movies watched':'add your A-List fee on Money'],
-    ['Favourite night',w.length?DOW[fav]:'—',w.length?`${SLOTS[favSlot].toLowerCase()} shows are your thing`:''],
-    ['Double features',dbl.length,'days with 2+ movies'],
-    ['Busiest month',mcount.length?mlabel(mcount[0][0]):'—',mcount.length?`${mcount[0][1]} movies`:'']]
-    .map(([k,v,x])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${x}</div></div>`).join('');
+function manualMovie(x) {
+  return Object.assign({ source: 'manual', mine: true, qty: 1, extras: [], language: 'English', feeWaived: 0, friendPaid: 0, friendSeats: 0, concessions: 0, notes: '', format: 'Standard', formatSource: 'you' }, x,
+    { alistValue: x.access === 'alist' ? (x.price || 0) : 0, myPaid: x.access === 'paid' ? (x.myPaid != null ? x.myPaid : x.price || 0) : 0 });
 }
-const OPEN_TH=new Set(),OPEN_AUD=new Set();
-function renderTheaters(w){
-  const th=new Map();w.forEach(s=>{if(!th.has(s.theatre))th.set(s.theatre,[]);th.get(s.theatre).push(s)});
-  const list=[...th.entries()].sort((a,b)=>b[1].length-a[1].length);
-  const aud=count(w.filter(s=>s.auditorium),s=>s.theatre+' · Aud '+s.auditorium);const seat=count(w.filter(s=>s.seats),s=>s.seats.split(',')[0].trim());
-  $('th-tiles').innerHTML=[['Theaters visited',list.length,'AMC locations'],['Home theater',list.length?list[0][0].replace('AMC ',''):'—',list.length?`${list[0][1].length} visits`:''],
-    ['Favourite auditorium',aud.length?aud[0][0].replace('AMC ',''):'—',aud.length?`${aud[0][1]} movies in this room`:''],['Favourite seat',seat.length?seat[0][0]:'—',seat.length?`booked ${seat[0][1]} times`:'']]
-    .map(([k,v,x])=>`<div class="tile"><div class="k">${k}</div><div class="v" style="font-size:${String(v).length>14?18:26}px">${v}</div><div class="s">${x}</div></div>`).join('');
-  $('th-list').innerHTML=list.map(([name,a])=>{const auds=count(a.filter(s=>s.auditorium),s=>s.auditorium);const amx=auds.length?auds[0][1]:1;
-    const plf=a.filter(s=>s.format!=='Standard').length;const seats=count(a.filter(s=>s.seats),s=>s.seats.split(',')[0].trim());const open=OPEN_TH.has(name);
-    return`<div class="th-card"><div class="th-head" data-th="${name}"><h3>${name}</h3><span class="muted" style="font-size:12px">${open?'Hide':'Auditoriums'} ›</span></div>
-    <div class="th-stats"><span><b>${a.length}</b> visits</span><span><b>${auds.length}</b> auditoriums</span><span><b>${plf}</b> premium</span>${seats.length?`<span>fav seat <b>${seats[0][0]}</b></span>`:''}<span>last <b>${fmtDate(a[a.length-1].showtime)}</b></span></div>
-    ${open?auds.map(([n,v])=>{const k=name+'|'+n;const fmts=[...new Set(a.filter(s=>s.auditorium===n).map(s=>s.format))].filter(f=>f!=='Standard');
-      return`<div class="aud" data-aud="${k}"><div>Aud ${n}${fmts.length?` <span class="muted" style="font-size:11px">${fmts[0].replace(' Cinema','').replace('Premium (PLF)','PLF')}</span>`:''}</div><div class="t"><div class="f" style="width:${v/amx*100}%"></div></div><div class="n" style="text-align:right">${v}</div></div>`+
-      (OPEN_AUD.has(k)?`<div class="aud-movies">${a.filter(s=>s.auditorium===n).slice().reverse().map(s=>`${s.title} <span class="muted">${fmtDate(s.showtime)}${s.seats?' · '+s.seats:''}</span>`).join('<br>')}</div>`:'')}).join(''):''}</div>`}).join('');
-  $('th-list').querySelectorAll('.th-head').forEach(h=>h.onclick=()=>{const k=h.dataset.th;OPEN_TH.has(k)?OPEN_TH.delete(k):OPEN_TH.add(k);renderTheaters(sel().w)});
-  $('th-list').querySelectorAll('.aud').forEach(h=>h.onclick=()=>{const k=h.dataset.aud;OPEN_AUD.has(k)?OPEN_AUD.delete(k):OPEN_AUD.add(k);renderTheaters(sel().w)});
+function buildMovies() {
+  const cancels = new Set(CS.extra.cancels || []), baseOrders = new Set(CS.base.rows.map(r => r.order)), seen = new Set();
+  const rows = CS.base.rows.concat((CS.extra.rows || []).filter(r => !baseOrders.has(r.order)))
+    .filter(r => r.status !== 'cancelled' && !cancels.has(r.order))
+    .filter(r => { const k = r.order + '|' + r.title + '|' + r.showtime; if (seen.has(k)) return false; seen.add(k); return true; });
+  const now = new Date();
+  CS.movies = rows.map(emailMovie).concat(CS.user.manual.map(manualMovie)).map(m => {
+    const e = CS.user.edits[m.id]; if (e) { Object.assign(m, e); if (e.format) m.formatSource = 'you'; }
+    m.date = new Date(m.showtime); m.status = m.date > now ? 'upcoming' : 'watched';
+    return m;
+  }).filter(m => !m.hidden && !isNaN(m.date)).sort((a, b) => b.date - a.date);
+  window.CS_STD = CS.base.std || {};
 }
-function renderSpend(w,saved){
-  const {fee,mo}=monthsCount();const friends=sum(sel().f,s=>s.friend_paid);
-  const oth=D.other_purchases.filter(o=>YEAR==='All'||o.date.endsWith(YEAR));const food=sum(oth,o=>o.paid);
-  const parts=[['A-List membership',fee*mo,'var(--series-1)'],['Tickets for friends',friends,'var(--series-7)'],['Food & Popcorn Pass',food,'var(--series-3)']];
-  const total=sum(parts,p=>p[1]);
-  $('sp-note').textContent=fee?`Everything you've spent at AMC vs the ${usd0(saved+sum(w,s=>s.alist_tickets?0:0))} A-List saved you`:'Add your monthly A-List fee below to include membership cost';
-  $('sp-legend').innerHTML=parts.map(p=>`<span><i style="background:${p[2]}"></i>${p[0]}</span>`).join('');
-  $('sp-bar').innerHTML=parts.filter(p=>p[1]>0).map(p=>`<div data-t="${p[0]}: ${usd(p[1])}" style="flex:${p[1]};background:${p[2]}"></div>`).join('');
-  $('sp-bar').querySelectorAll('div').forEach(d=>{d.onmousemove=e=>showTip(e,d.dataset.t);d.onmouseleave=hideTip});
-  $('sp-table').innerHTML=parts.map(p=>`<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${p[2]};margin-right:8px"></i>${p[0]}${p[0]==='A-List membership'&&fee?` <span class="muted">${mo} mo × ${usd(fee)}</span>`:''}</td><td class="r">${p[0]==='A-List membership'&&!fee?'—':usd(p[1])}</td></tr>`).join('')+
-    `<tr><td><b>Total spent</b></td><td class="r"><b>${usd(total)}</b></td></tr><tr><td>Your tickets + fees A-List covered</td><td class="r saved">${usd(saved)}</td></tr>`+
-    (fee?`<tr><td><b>${saved-fee*mo>=0?'Net saved':'Net cost'}</b> <span class="muted">savings − membership</span></td><td class="r"><b>${usd(Math.abs(saved-fee*mo))}</b></td></tr>`:'');
-}
-function allRows(){return D.showings.concat(D.cancelled)}
-function openDetail(id){const s=allRows().find(r=>r._id===id);if(!s)return;const d=new Date(s.showtime);
-  const same=D.showings.filter(r=>r.status==='watched'&&normTitle(r.title)===normTitle(s.title));
-  const inAud=s.auditorium?D.showings.filter(r=>r.status==='watched'&&r.theatre===s.theatre&&r.auditorium===s.auditorium).length:0;
-  const q=encodeURIComponent(s.title.replace(/[:\-–].*(IMAX|Anniversary|Early Access|Fan Event|Exclusive).*$/i,'').trim());
-  const opts=['Standard','IMAX','Dolby Cinema','Premium (PLF)'];
-  $('sheet').innerHTML=`<div class="grab"></div><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><h3>${s.title}</h3>
-    <div class="muted" style="font-size:13px;margin-top:4px">${d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})} · ${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div></div><button class="btn" id="sheetClose" aria-label="Close">✕</button></div>
-    <div style="margin-top:8px"><span class="tag">${s.status}</span>${s.language!=='English'?`<span class="tag">${s.language}</span>`:''}${s.entourage?'<span class="tag">Entourage</span>':''}${s.special?'<span class="tag">Special event</span>':''}</div>
-    <div class="kv"><div><div class="k">Theater</div><div class="v">${s.theatre.replace('AMC ','')}</div></div><div><div class="k">Auditorium · Seat</div><div class="v">${s.auditorium?'Aud '+s.auditorium:'—'}${s.seats?' · '+s.seats:''}</div></div>
-    <div><div class="k">Ticket value</div><div class="v">${usd(s.ticket_price)}${s.qty>1?` <span class="muted" style="font-size:12px">× ${s.qty}</span>`:''}</div></div><div><div class="k">A-List saved</div><div class="v saved">${usd(s.alist_savings)}</div></div>
-    <div><div class="k">Fee waived</div><div class="v">${usd(s.waived_fee)}</div></div><div><div class="k">Paid for friends</div><div class="v">${usd(s.friend_paid||0)}${s.friend_seats?` <span class="muted" style="font-size:12px">${s.friend_seats} seat${s.friend_seats>1?'s':''}</span>`:''}</div></div>
-    <div><div class="k">Times watched</div><div class="v">${same.length||'—'}</div></div><div><div class="k">Movies in this auditorium</div><div class="v">${inAud||'—'}</div></div></div>
-    <div class="k muted" style="font-size:12px">Format ${s.format_source==='you'?'(set by you)':s.format_source==='default'?'(assumed — tap to fix)':'(detected from '+s.format_source+')'}</div>
-    <div class="fmtpick">${opts.map(o=>`<button class="chip" data-f="${o}" aria-pressed="${o===s.format}">${o}</button>`).join('')}</div>
-    <div class="links"><a href="https://www.imdb.com/find/?q=${q}" target="_blank" rel="noopener">IMDb ↗</a><a href="https://letterboxd.com/search/${q}/" target="_blank" rel="noopener">Letterboxd ↗</a></div>
-    <div class="muted" style="font-size:11px;margin-top:14px">Order #${s.order}${s.order_date?' · booked '+s.order_date:''}</div>`;
-  $('sheetBg').classList.add('on');
-  $('sheetClose').onclick=closeDetail;
-  $('sheet').querySelectorAll('.fmtpick .chip').forEach(b=>b.onclick=()=>{const k=s.order+'|'+s.title;overrides[k]=b.dataset.f;store.set('cs-fmt-overrides',JSON.stringify(overrides));
-    allRows().filter(r=>r.order+'|'+r.title===k).forEach(r=>{r.format=b.dataset.f;r.format_source='you'});render();openDetail(id)})}
-function closeDetail(){$('sheetBg').classList.remove('on')}
-$('sheetBg').onclick=e=>{if(e.target.id==='sheetBg')closeDetail()};
-addEventListener('keydown',e=>{if(e.key==='Escape')closeDetail()});
+const years = () => [...new Set(CS.movies.filter(m => m.mine).map(m => m.date.getFullYear()))].sort();
+const inPeriod = m => CS.period === 'all' || m.date.getFullYear() === CS.period;
+const shown = () => CS.movies.filter(m => m.mine && m.status === 'watched' && inPeriod(m) && (CS.user.filter === 'all' || m.access === 'alist'));
+const alistWatched = () => CS.movies.filter(m => m.access === 'alist' && m.status === 'watched' && inPeriod(m));
+const fmtLabel = m => [m.format === 'Premium (PLF)' ? 'PLF' : m.format, ...(m.extras || [])].join(' • ').replace(/^(Dolby Cinema|IMAX|PLF|Standard) • 3D/, '$1 3D');
 
+function feeTotal() { // membership cost for the selected period
+  const fees = (CS.user.fees || []).filter(f => f.from && f.fee > 0).sort((a, b) => a.from.localeCompare(b.from));
+  if (!fees.length) return { total: 0, months: 0, set: false };
+  const now = new Date(); let end = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`, start = fees[0].from;
+  if (CS.period !== 'all') { const ys = CS.period + '-01', ye = CS.period + '-12'; if (ys > start) start = ys; if (ye < end) end = ye; }
+  let total = 0, months = 0, [y, mo] = start.split('-').map(Number);
+  while (`${y}-${pad(mo)}` <= end) {
+    const k = `${y}-${pad(mo)}`; const f = fees.filter(x => x.from <= k).pop(); if (f) { total += f.fee; months++; }
+    mo++; if (mo > 12) { mo = 1; y++; }
+  }
+  return { total, months, set: true };
+}
+const weekStart = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - (x.getDay() + 2) % 7); return x; }; // A-List weeks start Friday
+const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function countBy(a, f) { const m = new Map(); a.forEach(x => { const k = f(x); if (k == null || k === '') return; m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((x, y) => y[1] - x[1]); }
+function longestRun(sortedTimes, step) { let best = 0, cur = 0, prev = null; sortedTimes.forEach(t => { cur = prev != null && Math.round((t - prev) / step) === 1 ? cur + 1 : 1; best = Math.max(best, cur); prev = t; }); return best; }
+function habits(ms) {
+  const days = countBy(ms, m => dayKey(m.date));
+  const dayTimes = [...new Set(ms.map(m => { const d = m.date; return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }))].sort((a, b) => a - b);
+  const weekTimes = [...new Set(ms.map(m => weekStart(m.date).getTime()))].sort((a, b) => a - b);
+  const dow = countBy(ms, m => m.date.getDay()), slot = countBy(ms, m => slotOf(m.date.getHours()));
+  return {
+    weeklyStreak: longestRun(weekTimes, 7 * 864e5), daysInRow: longestRun(dayTimes, 864e5),
+    mostInDay: days.length ? days[0][1] : 0, doubles: days.filter(d => d[1] >= 2).length,
+    favDay: dow.length ? DOW[dow[0][0]] : '—', favSlot: slot.length ? SLOTS[slot[0][0]] : '—'
+  };
+}
+
+/* ---------------- charts ---------------- */
+const tip = $('tip');
+function bindTips(root) {
+  root.querySelectorAll('[data-tip]').forEach(el => {
+    el.onmousemove = e => { tip.innerHTML = el.dataset.tip; tip.style.opacity = 1; tip.style.left = Math.min(e.clientX + 12, innerWidth - 240) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; };
+    el.onmouseleave = () => { tip.style.opacity = 0; };
+  });
+}
+function vbars(entries, asPct, colorFn) {
+  if (!entries.length) return '<div class="empty">No movies in this period</div>';
+  const tot = sum(entries, e => e[1]), mx = Math.max(...entries.map(e => e[1]));
+  return `<div class="vbars">${entries.map(([k, v]) => `<div class="vbar" data-tip="<b>${esc(k)}</b><br>${v} movies · ${Math.round(v / tot * 100)}%">
+    <div class="b" style="height:${Math.max(v / mx * 100, 8)}%;background:${colorFn(k)}">${asPct ? Math.round(v / tot * 100) + '%' : v}</div><div class="l">${esc(k === 'Dolby Cinema' ? 'Dolby' : k === 'Premium (PLF)' ? 'PLF' : k)}</div></div>`).join('')}</div>`;
+}
+function hbars(entries, fmt) {
+  if (!entries.length) return '<div class="empty">Nothing here yet</div>';
+  const mx = Math.max(...entries.map(e => e[1]));
+  return `<div class="hbars">${entries.map(([k, v]) => `<div class="row"><div class="nm">${esc(k)}</div><div class="ln"><div class="bar" style="width:${Math.max(v / mx * 88, 3)}%"></div><span class="n">${fmt ? fmt(v) : v}</span></div></div>`).join('')}</div>`;
+}
+function monotonePath(pts) { // Fritsch–Carlson monotone cubic, no overshoot below the baseline
+  const n = pts.length; if (n < 2) return '';
+  const dx = [], dy = [], m = [], t = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; dy[i] = pts[i + 1][1] - pts[i][1]; m[i] = dy[i] / dx[i]; }
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  for (let i = 0; i < n - 1; i++) { if (m[i] === 0) { t[i] = t[i + 1] = 0; continue; } const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b; if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; } }
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 0; i < n - 1; i++) d += ` C${pts[i][0] + dx[i] / 3},${pts[i][1] + t[i] * dx[i] / 3} ${pts[i + 1][0] - dx[i] / 3},${pts[i + 1][1] - t[i + 1] * dx[i] / 3} ${pts[i + 1][0]},${pts[i + 1][1]}`;
+  return d;
+}
+function drawLine(el, labels, values, tips) {
+  const W = el.clientWidth || 340, H = 230, L = 18, R = 18, T = 30, B = 30, n = labels.length;
+  const mx = Math.max(1, ...values), x = i => L + (n === 1 ? (W - L - R) / 2 : i * (W - L - R) / (n - 1)), y = v => T + (H - T - B) * (1 - v / mx);
+  const pts = values.map((v, i) => [x(i), y(v)]);
+  const line = monotonePath(pts), area = line ? line + ` L${x(n - 1)},${H - B} L${x(0)},${H - B} Z` : '';
+  const every = Math.ceil(n / Math.floor(W / 44));
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}"><path d="${area}" fill="#ef4b3f" fill-opacity=".28"/><path d="${line}" fill="none" stroke="var(--red)" stroke-width="2.5"/>
+    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="var(--red)"/>${values[i] && (n <= 14 || i === values.indexOf(mx) || i === n - 1) ? `<text class="val" x="${p[0]}" y="${p[1] - 12}" text-anchor="middle">${values[i]}</text>` : ''}
+    ${i % every === 0 ? `<text x="${p[0]}" y="${H - 8}" text-anchor="middle">${labels[i]}</text>` : ''}<rect x="${p[0] - (W / n) / 2}" y="0" width="${W / n}" height="${H}" fill="transparent" data-tip="${esc(tips ? tips[i] : labels[i] + ': ' + values[i])}"/>`).join('')}</svg>`;
+  bindTips(el);
+}
+function monthSeries(ms) {
+  if (CS.period !== 'all') { const v = Array(12).fill(0); ms.forEach(m => v[m.date.getMonth()]++); return { labels: MONTHS, values: v, keys: MONTHS.map((_, i) => `${MONTHS[i]} ${CS.period}`) }; }
+  if (!ms.length) return { labels: [], values: [], keys: [] };
+  const first = new Date(Math.min(...ms.map(m => m.date))), last = new Date(Math.max(...ms.map(m => m.date)));
+  const labels = [], values = [], keys = []; let y = first.getFullYear(), mo = first.getMonth();
+  while (y < last.getFullYear() || (y === last.getFullYear() && mo <= last.getMonth())) {
+    labels.push(mo === 0 || !labels.length ? `${MONTHS[mo]} '${String(y).slice(2)}` : MONTHS[mo]); keys.push(`${MONTHS[mo]} ${y}`);
+    values.push(ms.filter(m => m.date.getFullYear() === y && m.date.getMonth() === mo).length); mo++; if (mo > 11) { mo = 0; y++; }
+  }
+  return { labels, values, keys };
+}
+function heatmap(ms) {
+  const g = SLOTS.map(() => Array(7).fill(0)); ms.forEach(m => g[slotOf(m.date.getHours())][m.date.getDay()]++);
+  const mx = Math.max(1, ...g.flat());
+  return `<div class="heat">${SLOTS.map((s, i) => `<div class="rl">${s}</div><div class="cells">${g[i].map((v, d) => `<div class="c" data-tip="${DOW[d]} ${s.toLowerCase()}: ${v}" style="background:rgba(239,75,63,${v ? .2 + .7 * v / mx : .08})">${v || ''}</div>`).join('')}</div>`).join('')}
+    <div class="days">${DOW.map(d => `<span>${d.slice(0, 3)}</span>`).join('')}</div></div>`;
+}
+
+/* ---------------- shared bits ---------------- */
+function poster(m, cls) {
+  const u = m ? posterUrl(m) : '';
+  if (u) return `<div class="poster ${cls || ''}" style="background-image:url('${u}')"></div>`;
+  const t = m ? cleanTitle(m.title) : '?'; let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) % 360;
+  const ini = t.replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  return `<div class="poster ${cls || ''}" style="background:linear-gradient(160deg,hsl(${h} 55% 55%),hsl(${(h + 40) % 360} 50% 30%))">${esc(ini)}</div>`;
+}
+const periodLabel = () => CS.period === 'all' ? 'All Time' : String(CS.period);
+function periodList() { return [...years(), 'all']; }
+function stepPeriod(dir) { const l = periodList(); let i = l.indexOf(CS.period); i = Math.max(0, Math.min(l.length - 1, i + dir)); CS.period = l[i]; render(); }
+function stepperHTML(cls) {
+  const l = periodList(), i = l.indexOf(CS.period);
+  return `<div class="${cls || 'stepper'}"><button class="step-btn" data-step="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Previous period">${ICON.chevL}</button><span class="lab">${periodLabel()}</span><button class="step-btn" data-step="1" ${i >= l.length - 1 ? 'disabled' : ''} aria-label="Next period">${ICON.chev}</button></div>`;
+}
+function bindStepper(root) { root.querySelectorAll('[data-step]').forEach(b => b.onclick = () => stepPeriod(+b.dataset.step)); }
+const filterLabel = () => CS.user.filter === 'all' ? 'All Movies' : 'A-List Only';
+function tileHTML(icon, k, v) { return `<div class="tile"><div class="ic">${ICON[icon]}</div><div style="min-width:0"><div class="k">${k}</div><div class="v">${v}</div></div></div>`; }
+const stat = (k, v, wide) => `<div class="stat${wide ? ' wide' : ''}"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`;
+function secHead(title, go, seg) { return `<div class="sec"><h3>${title}</h3>${go ? `<button class="go" data-go="${go}" aria-label="Open ${title}">${ICON.chev}</button>` : ''}<span class="sp"></span>${seg || ''}</div>`; }
+const segHTML = key => `<div class="seg" data-seg="${key}"><button aria-pressed="${!CS.pct[key]}">#</button><button aria-pressed="${!!CS.pct[key]}">%</button></div>`;
+function bindCommon(root) {
+  bindStepper(root); bindTips(root);
+  root.querySelectorAll('[data-go]').forEach(b => b.onclick = () => openDetail(b.dataset.go));
+  root.querySelectorAll('[data-seg]').forEach(s => s.querySelectorAll('button').forEach((b, i) => b.onclick = () => { CS.pct[s.dataset.seg] = i === 1; render(); }));
+  root.querySelectorAll('[data-movie]').forEach(c => c.onclick = () => openMovie(c.dataset.movie));
+}
+
+/* ---------------- HOME ---------------- */
+function renderHome() {
+  const ms = shown(), al = alistWatched(), fees = feeTotal();
+  const covered = sum(al, m => m.alistValue + m.feeWaived), savings = covered - fees.total;
+  const pct = covered ? Math.max(0, Math.min(100, Math.round(savings / covered * 100))) : 0;
+  const ticketValue = sum(ms, m => m.access === 'alist' ? m.alistValue : m.price);
+  const weeks4 = countBy(al, m => weekStart(m.date).getTime()).filter(w => w[1] >= 4).length;
+  const mins = sum(ms, runtime), withRt = ms.filter(m => runtime(m)).length;
+  const spent = fees.total + sum(ms, m => m.myPaid + (m.concessions || 0));
+  const hrs = mins / 60;
+  const C = 2 * Math.PI * 54;
+  const fmt = countBy(ms, m => m.format), th = countBy(ms, m => m.theatre).slice(0, 4), ser = monthSeries(ms);
+  const friends = CS.movies.filter(m => m.status === 'watched' && inPeriod(m) && m.friendPaid > 0);
+  const other = (CS.base.other || []).concat(CS.extra.other || []).filter(o => CS.period === 'all' || String(o.date || '').endsWith(CS.period));
+  const conc = sum(CS.movies.filter(m => m.status === 'watched' && inPeriod(m)), m => m.concessions || 0) + sum(other, o => o.paid);
+  const parts = [['A-List membership', fees.total, 'var(--red)'], ['Tickets you paid for', sum(ms.filter(m => m.access !== 'alist'), m => m.myPaid), 'var(--amber)'],
+    ['Tickets for friends', sum(friends, m => m.friendPaid), 'var(--violet)'], ['Concessions & food', conc, 'var(--teal)']];
+  const ptotal = sum(parts, p => p[1]);
+  $('home').innerHTML = `
+    <div class="hero">
+      <div class="left">
+        <div class="period"><button class="step-btn" data-step="-1" aria-label="Previous period" ${periodList().indexOf(CS.period) <= 0 ? 'disabled' : ''}>${ICON.chevL}</button>${periodLabel()}<button class="step-btn" data-step="1" aria-label="Next period" ${CS.period === 'all' ? 'disabled' : ''}>${ICON.chev}</button></div>
+        <div class="k">A-List Savings So Far</div>
+        <div class="big">${usd(savings)}</div>
+        <span class="chip">${ICON.cal.replace('<svg', '<svg width="16" height="16"')} 4 Movie Weeks: ${weeks4}</span>
+      </div>
+      <div class="ring" data-tip="Savings ÷ (ticket value + fees waived)"><svg viewBox="0 0 132 132"><circle cx="66" cy="66" r="54" fill="none" stroke="#ffffff22" stroke-width="12"/>
+        <circle cx="66" cy="66" r="54" fill="none" stroke="#ff7a6e" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct / 100)}"/></svg>
+        <div class="c"><div><small>SAVINGS</small><b>${pct}%</b></div></div></div>
+    </div>
+    ${fees.set ? '' : `<p class="note" style="margin:10px 4px 0">Add your A-List monthly fee in <a href="#" id="setFee" style="color:var(--red)">Settings</a> to subtract membership cost.</p>`}
+    <div class="tiles">
+      ${tileHTML('ticket', 'Ticket Value', usd(ticketValue))}
+      ${tileHTML('card', 'Subscription Fees', fees.set ? usd(fees.total) : '—')}
+      ${tileHTML('film', 'Movies Watched', ms.length)}
+      ${tileHTML('clock', 'Hours Watched', withRt ? `${Math.floor(mins / 60)} h ${Math.round(mins % 60)} m` : '—')}
+      ${tileHTML('dollar', 'Cost Per Movie', ms.length && (fees.set || spent) ? usd(spent / ms.length) : '—')}
+      ${tileHTML('glass', 'Cost Per Hour', hrs && (fees.set || spent) ? usd(spent / hrs) : '—')}
+    </div>
+    ${withRt && withRt < ms.length ? `<p class="note" style="margin:8px 4px 0">Hours use runtimes for ${withRt} of ${ms.length} movies.</p>` : (!withRt && ms.length ? `<p class="note" style="margin:8px 4px 0">Add a free TMDB key in Settings for posters, runtimes and genres.</p>` : '')}
+    ${secHead('What I Watch', 'what', segHTML('fmt'))}
+    <div class="card">${vbars(fmt, CS.pct.fmt, k => FMT_COLOR[k] || 'var(--violet)')}</div>
+    ${secHead('Where I Watch', 'where')}
+    <div class="card">${hbars(th)}</div>
+    ${secHead('When I Watch', 'when')}
+    <div class="card line" id="homeLine"></div>
+    ${secHead('Money Spent')}
+    <div class="card">
+      <div style="display:flex;height:16px;border-radius:6px;overflow:hidden;gap:2px;margin:4px 0 14px">${parts.filter(p => p[1] > 0).map(p => `<div data-tip="${esc(p[0])}: ${usd(p[1])}" style="flex:${p[1]};background:${p[2]}"></div>`).join('') || '<div style="flex:1;background:var(--card-2)"></div>'}</div>
+      ${parts.map(p => `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)"><i style="width:10px;height:10px;border-radius:3px;background:${p[2]}"></i><span style="flex:1;color:var(--text-2)">${p[0]}</span><b style="font-variant-numeric:tabular-nums">${p[0] === 'A-List membership' && !fees.set ? '—' : usd(p[1])}</b></div>`).join('')}
+      <div style="display:flex;padding:10px 0 0"><span style="flex:1;font-weight:700">Total spent</span><b>${usd(ptotal)}</b></div>
+    </div>`;
+  bindCommon($('home'));
+  const sf = $('setFee'); if (sf) sf.onclick = e => { e.preventDefault(); openSettings(); };
+  drawLine($('homeLine'), ser.labels, ser.values, ser.keys.map((k, i) => `${k}: ${ser.values[i]} movies`));
+}
+
+/* ---------------- DETAIL PAGES ---------------- */
+function openDetail(kind) { CS.detail = kind; showView('detail'); window.scrollTo(0, 0); }
+function renderDetail() {
+  const ms = shown(), k = CS.detail;
+  $('detailTitle').textContent = { what: 'What I Watch', when: 'When I Watched', where: 'Where I Watch' }[k];
+  let h = stepperHTML();
+  if (k === 'what') {
+    const fmt = countBy(ms, m => m.format), genres = countBy(ms.flatMap(m => (info(m) || {}).genres || []), g => g);
+    const langs = countBy(ms, m => m.language);
+    h += `<div class="tiles">${stat('Unique Formats', fmt.length)}${stat('3D Movies', ms.filter(m => (m.extras || []).includes('3D')).length)}
+      ${stat('Movies Watched', ms.length)}${stat('Movies in PLF', ms.filter(m => m.format !== 'Standard').length)}
+      ${stat('Favorite Genre', genres.length ? genres[0][0] : '—', true)}</div>
+      ${secHead('Format Mix', '', segHTML('fmt'))}<div class="card">${vbars(fmt, CS.pct.fmt, x => FMT_COLOR[x] || 'var(--violet)')}</div>
+      ${secHead('Top Genres')}<div class="card">${genres.length ? hbars(genres.slice(0, 10)) : '<div class="empty">Add a TMDB key in Settings to see genres</div>'}</div>
+      ${secHead('Languages')}<div class="card">${hbars(langs)}</div>
+      ${secHead('Most Rewatched')}<div class="card">${hbars(countBy(ms, m => cleanTitle(m.title)).filter(x => x[1] > 1).slice(0, 8))}</div>`;
+  } else if (k === 'when') {
+    const hb = habits(ms), ser = monthSeries(ms);
+    h += `<div class="tiles">${stat('Weekly Streak', hb.weeklyStreak)}${stat('Most Days in a Row', hb.daysInRow)}
+      ${stat('Most Frequent Day', hb.favDay)}${stat('Most Frequent Time', hb.favSlot)}${stat('Most in a Day', hb.mostInDay)}${stat('Double Features', hb.doubles)}</div>
+      ${secHead('Movies Per Month')}<div class="card line" id="detLine"></div>
+      ${secHead('When I Go')}<div class="card">${heatmap(ms)}</div>
+      <p class="note" style="margin:10px 4px">Weeks follow A-List weeks (Friday–Thursday).</p>`;
+    $('detail').innerHTML = h; bindCommon($('detail'));
+    drawLine($('detLine'), ser.labels, ser.values, ser.keys.map((x, i) => `${x}: ${ser.values[i]} movies`)); return;
+  } else {
+    const th = countBy(ms, m => m.theatre);
+    h += `<div class="tiles">${stat('Theaters', th.length)}${stat('Auditoriums', new Set(ms.filter(m => m.auditorium).map(m => m.theatre + '|' + m.auditorium)).size)}
+      ${stat('Favorite Seat', (countBy(ms, m => (m.seats || '').split(',')[0].trim())[0] || ['—'])[0])}${stat('Premium Screens', ms.filter(m => m.format !== 'Standard').length)}</div>
+      ${secHead('Theaters')}<div class="card">${hbars(th)}</div>
+      ${secHead('Favorite Auditoriums')}<div class="card">${hbars(countBy(ms.filter(m => m.auditorium), m => m.theatre.replace(/^AMC /, '') + ' · Aud ' + m.auditorium).slice(0, 8))}</div>
+      <div style="margin-top:16px"><button class="btn" id="toScreens" style="width:100%">Open Screens for auditorium notes</button></div>`;
+  }
+  $('detail').innerHTML = h; bindCommon($('detail'));
+  const ts = $('toScreens'); if (ts) ts.onclick = () => showView('screens');
+}
+
+/* ---------------- MOVIES ---------------- */
+const MOVIE_FILTERS = [['all', 'All Movies'], ['alist', 'A-List'], ['paid', 'Paid'], ['friends', 'For Friends']];
+function movieCard(m) {
+  const d = m.date, rt = runtime(m);
+  const badge = m.access === 'alist' ? 'A-List' : m.access === 'paid' ? 'Paid' : m.access === 'free' ? 'Free' : 'For friends';
+  return `<div class="mcard" data-movie="${esc(m.id)}">${poster(m)}<div class="body"><h4>${esc(cleanTitle(m.title) || m.title)}</h4>
+    <div class="rt">${rt ? rt + 'm' : '&nbsp;'}</div><div class="th">${esc(m.theatre)}</div>
+    <div class="dt">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · <b>${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</b></div>
+    <div class="fm">${esc(fmtLabel(m))}</div><span class="badge ${m.access === 'alist' ? 'red' : ''}">${badge}</span>${m.language !== 'English' ? `<span class="badge">${esc(m.language)}</span>` : ''}${m.source === 'manual' ? '<span class="badge">Added by you</span>' : ''}</div></div>`;
+}
+function renderMovies() {
+  const q = $('q').value.trim().toLowerCase(), f = CS.user.movieFilter;
+  $('movieFilterBtn').innerHTML = ICON.filter + (MOVIE_FILTERS.find(x => x[0] === f) || MOVIE_FILTERS[0])[1];
+  const up = CS.movies.filter(m => m.status === 'upcoming' && m.mine).sort((a, b) => a.date - b.date);
+  let list = CS.showUpcoming ? up : CS.movies.filter(m => m.status === 'watched' && (f === 'friends' ? m.access === 'friends' : m.mine && (f === 'all' || m.access === f)));
+  if (q) list = list.filter(m => (m.title + ' ' + m.theatre + ' ' + fmtLabel(m)).toLowerCase().includes(q));
+  $('movies').innerHTML = (CS.showUpcoming
+    ? `<div class="rowlink" id="upToggle">${ICON.chevL}<span>Back to all movies</span><span class="sp"></span></div><h3 style="margin:0 4px 12px">Upcoming (${up.length})</h3>`
+    : `<div class="rowlink" id="upToggle">${ICON.cal}<span>Upcoming Movies (${up.length})</span><span class="sp"></span>${ICON.chev}</div>`)
+    + (list.length ? list.slice(0, CS.movieLimit).map(movieCard).join('') : '<div class="empty">No movies match</div>')
+    + (list.length > CS.movieLimit ? `<button class="btn" id="more" style="width:100%">Show more (${list.length - CS.movieLimit})</button>` : '');
+  bindCommon($('movies'));
+  $('upToggle').onclick = () => { CS.showUpcoming = !CS.showUpcoming; renderMovies(); };
+  const more = $('more'); if (more) more.onclick = () => { CS.movieLimit += 60; renderMovies(); };
+}
+function openMovie(id) {
+  const m = CS.movies.find(x => x.id === id); if (!m) return;
+  const i = info(m) || {}, d = m.date, q = encodeURIComponent(cleanTitle(m.title));
+  sheet(`<div class="sheet-head"><h3>${esc(cleanTitle(m.title) || m.title)}</h3><button class="btn ghost" data-close aria-label="Close">✕</button></div>
+    <div style="display:flex;gap:14px">${poster(m, 'big')}<div style="min-width:0">
+      <div class="muted">${[i.year, i.runtime ? i.runtime + ' min' : '', (i.genres || []).slice(0, 3).join(', ')].filter(Boolean).join(' · ') || '&nbsp;'}</div>
+      <div style="margin-top:10px;font-weight:600">${d.toLocaleDateString('en-US', { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}</div>
+      <div class="muted">${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ${esc(m.theatre)}</div>
+      <div style="margin-top:10px;font-weight:700">${esc(fmtLabel(m))}</div>
+      <span class="badge ${m.access === 'alist' ? 'red' : ''}">${{ alist: 'A-List', paid: 'Paid', free: 'Free', friends: 'Bought for friends' }[m.access]}</span>${m.status === 'upcoming' ? '<span class="badge">Upcoming</span>' : ''}</div></div>
+    <div class="kv"><div><div class="k">Auditorium · Seat</div><div class="v">${m.auditorium ? 'Aud ' + esc(m.auditorium) : '—'}${m.seats ? ' · ' + esc(m.seats) : ''}</div></div>
+      <div><div class="k">Ticket value</div><div class="v">${usd(m.price)}</div></div>
+      <div><div class="k">A-List saved</div><div class="v" style="color:var(--good)">${usd(m.alistValue + m.feeWaived)}</div></div>
+      <div><div class="k">You paid</div><div class="v">${usd(m.myPaid)}</div></div>
+      ${m.friendPaid ? `<div><div class="k">For friends</div><div class="v">${usd(m.friendPaid)} · ${m.friendSeats} seat${m.friendSeats === 1 ? '' : 's'}</div></div>` : ''}
+      <div><div class="k">Concessions</div><div class="v">${usd(m.concessions || 0)}</div></div>
+      <div><div class="k">Language</div><div class="v">${esc(m.language)}</div></div></div>
+    ${m.notes ? `<div class="notes" style="cursor:default"><div class="k">Notes</div><div class="v">${esc(m.notes)}</div></div>` : ''}
+    <div class="links">${i.id ? `<a href="https://www.themoviedb.org/movie/${i.id}" target="_blank" rel="noopener">TMDB ↗</a>` : ''}<a href="${i.imdb ? 'https://www.imdb.com/title/' + i.imdb : 'https://www.imdb.com/find/?q=' + q}" target="_blank" rel="noopener">IMDb ↗</a><a href="https://letterboxd.com/search/${q}/" target="_blank" rel="noopener">Letterboxd ↗</a></div>
+    <div style="display:flex;gap:10px;margin-top:16px"><button class="btn red" id="mEdit" style="flex:1">Edit</button>${m.order ? '' : ''}</div>
+    ${m.order ? `<p class="note">From AMC order #${esc(m.order)}</p>` : ''}`);
+  $('mEdit').onclick = () => openMovieForm(m);
+}
+
+/* auto-decimal money input: typing 1599 gives 15.99 */
+function moneyInput(el) {
+  let fresh = false; // first keystroke after focusing replaces the old amount
+  el.addEventListener('focus', () => { fresh = true; });
+  el.addEventListener('beforeinput', e => { if (fresh && e.inputType && e.inputType.startsWith('insert')) el.value = ''; fresh = false; });
+  el.addEventListener('input', () => { const dgt = el.value.replace(/\D/g, '').replace(/^0+/, ''); el.value = dgt ? (parseInt(dgt, 10) / 100).toFixed(2) : ''; });
+}
+function openMovieForm(m) {
+  const isNew = !m, manual = !m || m.source === 'manual';
+  const x = m || { title: '', showtime: '', theatre: (CS.movies.find(z => z.mine) || {}).theatre || '', auditorium: '', seats: '', format: 'Standard', extras: [], access: 'alist', price: 0, myPaid: 0, concessions: 0, language: 'English', notes: '' };
+  const dt = x.showtime ? new Date(x.showtime) : new Date();
+  const theaters = [...new Set(CS.movies.map(z => z.theatre))].sort();
+  const money = v => v ? Number(v).toFixed(2) : '';
+  sheet(`<div class="sheet-head"><h3>${isNew ? 'Add a movie' : 'Edit movie'}</h3><button class="btn ghost" data-close aria-label="Close">✕</button></div>
+    <div class="form">
+      <div class="field"><label>Movie</label><input id="fTitle" value="${esc(x.title)}" ${manual ? '' : 'readonly'} autocomplete="off" placeholder="Movie title"><div id="fSuggest"></div></div>
+      <div class="two"><div class="field"><label>Date</label><input type="date" id="fDate" value="${dayKey(dt)}" ${manual ? '' : 'disabled'}></div>
+        <div class="field"><label>Time</label><input type="time" id="fTime" value="${pad(dt.getHours())}:${pad(dt.getMinutes())}" ${manual ? '' : 'disabled'}></div></div>
+      <div class="field"><label>Theater</label><input id="fTheatre" list="thList" value="${esc(x.theatre)}" ${manual ? '' : 'readonly'}><datalist id="thList">${theaters.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
+      <div class="two"><div class="field"><label>Auditorium</label><input id="fAud" value="${esc(x.auditorium)}" inputmode="numeric"></div>
+        <div class="field"><label>Seat(s)</label><input id="fSeats" value="${esc(x.seats)}" placeholder="G10"></div></div>
+      <div class="field"><label>Format</label><select id="fFormat">${FORMATS.map(f => `<option ${f === x.format ? 'selected' : ''}>${f}</option>`).join('')}</select></div>
+      <div class="field"><label>Extras</label><div class="chips" id="fExtras">${EXTRAS.map(e => `<button type="button" class="chip-t" aria-pressed="${(x.extras || []).includes(e)}">${e}</button>`).join('')}</div></div>
+      ${manual ? `<div class="field"><label>How you got in</label><div class="chips" id="fAccess">${[['alist', 'A-List'], ['paid', 'Paid'], ['free', 'Free / gift']].map(([k, l]) => `<button type="button" class="chip-t" data-k="${k}" aria-pressed="${x.access === k}">${l}</button>`).join('')}</div></div>
+      <div class="two"><div class="field"><label>Ticket value ($)</label><input id="fPrice" inputmode="numeric" value="${money(x.price)}" placeholder="15.99"></div>
+        <div class="field"><label>You paid ($)</label><input id="fPaid" inputmode="numeric" value="${money(x.myPaid)}" placeholder="0.00"></div></div>` : ''}
+      <div class="two"><div class="field"><label>Concessions ($)</label><input id="fConc" inputmode="numeric" value="${money(x.concessions)}" placeholder="0.00"></div>
+        <div class="field"><label>Language</label><input id="fLang" value="${esc(x.language)}"></div></div>
+      <div class="field"><label>Notes</label><textarea id="fNotes">${esc(x.notes)}</textarea></div>
+      <button class="btn red" id="fSave">${isNew ? 'Add movie' : 'Save changes'}</button>
+      ${isNew ? '' : `<button class="btn danger" id="fDel">${manual ? 'Delete movie' : 'Hide this movie'}</button>`}
+      ${!isNew && !manual && CS.user.edits[m.id] ? '<button class="btn ghost" id="fReset">Undo my edits</button>' : ''}
+    </div>`);
+  ['fPrice', 'fPaid', 'fConc'].forEach(id => $(id) && moneyInput($(id)));
+  $('fExtras').querySelectorAll('button').forEach(b => b.onclick = () => b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'));
+  if ($('fAccess')) $('fAccess').querySelectorAll('button').forEach(b => b.onclick = () => $('fAccess').querySelectorAll('button').forEach(o => o.setAttribute('aria-pressed', o === b)));
+  let pickedId = x.tmdbId || null, timer = null;
+  if (manual && CS.user.tmdbKey) $('fTitle').oninput = () => {
+    pickedId = null; clearTimeout(timer); const v = $('fTitle').value.trim(); if (v.length < 2) { $('fSuggest').innerHTML = ''; return; }
+    timer = setTimeout(async () => {
+      try {
+        const res = (await TMDB.search(v)).slice(0, 6);
+        $('fSuggest').innerHTML = res.length ? `<div class="suggest">${res.map(r => `<div data-id="${r.id}" data-t="${esc(r.title)}">${esc(r.title)} <span class="muted">${(r.release_date || '').slice(0, 4)}</span></div>`).join('')}</div>` : '';
+        $('fSuggest').querySelectorAll('[data-id]').forEach(d => d.onclick = () => { $('fTitle').value = d.dataset.t; pickedId = +d.dataset.id; $('fSuggest').innerHTML = ''; });
+      } catch (e) { $('fSuggest').innerHTML = ''; }
+    }, 300);
+  };
+  const num = id => $(id) ? parseFloat($(id).value) || 0 : 0;
+  $('fSave').onclick = () => {
+    const extras = [...$('fExtras').querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent);
+    const common = { auditorium: $('fAud').value.trim(), seats: $('fSeats').value.trim(), format: $('fFormat').value, extras, concessions: num('fConc'), language: $('fLang').value.trim() || 'English', notes: $('fNotes').value.trim() };
+    if (manual) {
+      const title = $('fTitle').value.trim(); if (!title) { $('fTitle').focus(); return; }
+      const access = ($('fAccess').querySelector('[aria-pressed=true]') || {}).dataset?.k || 'alist';
+      const rec = Object.assign({ id: isNew ? 'm:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : m.id, title, showtime: `${$('fDate').value}T${$('fTime').value || '19:00'}:00`, theatre: $('fTheatre').value.trim() || 'Unknown theater', access, price: num('fPrice'), myPaid: access === 'paid' ? (num('fPaid') || num('fPrice')) : 0, tmdbId: pickedId || undefined }, common);
+      if (isNew) CS.user.manual.push(rec); else CS.user.manual = CS.user.manual.map(z => z.id === rec.id ? rec : z);
+    } else {
+      CS.user.edits[m.id] = Object.assign({}, CS.user.edits[m.id], common);
+    }
+    CS.save(); refresh(); closeSheet();
+    if (CS.user.tmdbKey) TMDB.enrich().then(refresh).catch(() => { });
+  };
+  const del = $('fDel'); if (del) del.onclick = () => {
+    if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = manual ? 'Tap again to delete' : 'Tap again to hide'; return; }
+    if (manual) CS.user.manual = CS.user.manual.filter(z => z.id !== m.id); else CS.user.edits[m.id] = Object.assign({}, CS.user.edits[m.id], { hidden: true });
+    CS.save(); refresh(); closeSheet();
+  };
+  const rs = $('fReset'); if (rs) rs.onclick = () => { delete CS.user.edits[m.id]; CS.save(); refresh(); closeSheet(); };
+}
+
+/* ---------------- SCREENS ---------------- */
+const audKey = (t, a) => t + '|' + a;
+function renderScreens() {
+  const mine = CS.movies.filter(m => m.mine && m.status === 'watched');
+  const visits = countBy(mine, m => m.theatre);
+  const extraTh = Object.keys(CS.user.theaters).concat(Object.keys(CS.user.auds).map(k => k.split('|')[0]));
+  const theaters = [...new Set(visits.map(v => v[0]).concat(extraTh))];
+  if (!CS.screenTheater || !theaters.includes(CS.screenTheater)) CS.screenTheater = theaters[0] || null;
+  $('screenSortBtn').innerHTML = ICON.filter + (CS.user.audSort === 'visits' ? 'By Visits' : 'By Number');
+  if (!CS.screenTheater) { $('screens').innerHTML = '<div class="empty">No theaters yet. Add a movie to get started.</div>'; return; }
+  const T = CS.screenTheater, tn = (CS.user.theaters[T] || {}).notes || '';
+  const here = mine.filter(m => m.theatre === T);
+  const auds = [...new Set(here.filter(m => m.auditorium).map(m => m.auditorium).concat(Object.keys(CS.user.auds).filter(k => k.startsWith(T + '|')).map(k => k.split('|')[1])))];
+  const rows = auds.map(a => {
+    const ms = here.filter(m => m.auditorium === a), u = CS.user.auds[audKey(T, a)] || {};
+    return { a, ms, u, fmt: u.format || (countBy(ms, m => m.format)[0] || ['Standard'])[0], seat: u.seat || (countBy(ms, m => (m.seats || '').split(',')[0].trim())[0] || [''])[0] };
+  }).sort((x, y) => CS.user.audSort === 'visits' ? y.ms.length - x.ms.length : (parseInt(x.a) || 0) - (parseInt(y.a) || 0) || x.a.localeCompare(y.a));
+  $('screens').innerHTML = `<div class="th-picker"><span>${esc(T)}</span>${ICON.down}<select id="thSel" aria-label="Choose theater">${theaters.map(t => `<option ${t === T ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+    <div class="notes" id="thNotes"><div class="k">Notes</div><div class="v">${tn ? esc(tn) : '<span class="muted">Tap to add notes about this theater</span>'}</div></div>
+    <p class="note" style="margin:-8px 4px 16px">${here.length} visit${here.length === 1 ? '' : 's'} · ${rows.length} auditorium${rows.length === 1 ? '' : 's'}</p>
+    ${rows.map(r => `<div class="acard" data-aud="${esc(r.a)}">${poster(r.ms[0])}<div class="body"><h4>Auditorium ${esc(r.a)} • ${esc(r.fmt === 'Premium (PLF)' ? 'PLF' : r.fmt)}</h4>
+      ${r.u.projector ? `<div class="ln">${esc(r.u.projector)}</div>` : ''}
+      ${r.u.w && r.u.h ? `<div class="ln">Screen Size: ${(+r.u.w).toFixed(1)} ft × ${(+r.u.h).toFixed(1)} ft${r.u.ar ? ' · AR ' + esc(r.u.ar) : ''}</div>` : (r.u.ar ? `<div class="ln">AR ${esc(r.u.ar)}</div>` : '')}
+      ${r.seat ? `<div class="fav">Favorite Seat: ${esc(r.seat)}</div>` : ''}<div class="ln">${r.ms.length} movie${r.ms.length === 1 ? '' : 's'} here${r.u.notes ? ' · ' + esc(r.u.notes) : ''}</div></div><div class="chev">${ICON.chev.replace('<svg', '<svg width="18" height="18"')}</div></div>`).join('') || '<div class="empty">No auditoriums recorded yet. Tap + to add one.</div>'}`;
+  $('thSel').onchange = e => { CS.screenTheater = e.target.value; renderScreens(); };
+  $('thNotes').onclick = () => {
+    sheet(`<div class="sheet-head"><h3>Theater notes</h3><button class="btn ghost" data-close aria-label="Close">✕</button></div><div class="form"><div class="field"><label>${esc(T)}</label><textarea id="tnText" placeholder="e.g. Auditoriums 17–24 are Dine-In">${esc(tn)}</textarea></div><button class="btn red" id="tnSave">Save</button></div>`);
+    $('tnSave').onclick = () => { CS.user.theaters[T] = Object.assign({}, CS.user.theaters[T], { notes: $('tnText').value.trim() }); CS.save(); closeSheet(); renderScreens(); };
+  };
+  $('screens').querySelectorAll('[data-aud]').forEach(c => c.onclick = () => openAud(T, c.dataset.aud));
+}
+function openAud(T, a) {
+  const isNew = a == null, key = isNew ? null : audKey(T, a), u = isNew ? {} : (CS.user.auds[key] || {});
+  const ms = isNew ? [] : CS.movies.filter(m => m.mine && m.status === 'watched' && m.theatre === T && m.auditorium === a);
+  const seat = (countBy(ms, m => (m.seats || '').split(',')[0].trim())[0] || [''])[0];
+  sheet(`<div class="sheet-head"><h3>${isNew ? 'Add auditorium' : 'Auditorium ' + esc(a)}</h3><button class="btn ghost" data-close aria-label="Close">✕</button></div>
+    <p class="note" style="margin:-6px 0 12px">${esc(T)}</p>
+    <div class="form">
+      ${isNew ? `<div class="field"><label>Theater</label><input id="aTh" value="${esc(T || '')}"></div><div class="field"><label>Auditorium number</label><input id="aNum" inputmode="numeric"></div>` : ''}
+      <div class="two"><div class="field"><label>Format</label><select id="aFmt"><option value="">Auto (from your movies)</option>${FORMATS.map(f => `<option ${u.format === f ? 'selected' : ''}>${f}</option>`).join('')}</select></div>
+        <div class="field"><label>Projector / sound</label><input id="aProj" value="${esc(u.projector || '')}" placeholder="Laser"></div></div>
+      <div class="two"><div class="field"><label>Screen width (ft)</label><input id="aW" inputmode="decimal" value="${esc(u.w || '')}"></div><div class="field"><label>Screen height (ft)</label><input id="aH" inputmode="decimal" value="${esc(u.h || '')}"></div></div>
+      <div class="two"><div class="field"><label>Aspect ratio</label><input id="aAR" value="${esc(u.ar || '')}" placeholder="1.85"></div><div class="field"><label>Favorite seat</label><input id="aSeat" value="${esc(u.seat || '')}" placeholder="${esc(seat || 'G10')}"></div></div>
+      <div class="field"><label>Notes</label><textarea id="aNotes" placeholder="N is the first balcony row…">${esc(u.notes || '')}</textarea></div>
+      <button class="btn red" id="aSave">Save</button>
+    </div>
+    ${ms.length ? `<div class="sec" style="margin-top:20px"><h3 style="font-size:17px">Movies watched here (${ms.length})</h3></div>${ms.slice(0, 40).map(movieCard).join('')}` : ''}`);
+  $('aSave').onclick = () => {
+    const T2 = isNew ? $('aTh').value.trim() : T, a2 = isNew ? $('aNum').value.trim() : a; if (!T2 || !a2) return;
+    CS.user.auds[audKey(T2, a2)] = { format: $('aFmt').value, projector: $('aProj').value.trim(), w: $('aW').value.trim(), h: $('aH').value.trim(), ar: $('aAR').value.trim(), seat: $('aSeat').value.trim(), notes: $('aNotes').value.trim() };
+    CS.screenTheater = T2; CS.save(); closeSheet(); renderScreens();
+  };
+  bindCommon($('sheet'));
+}
+
+/* ---------------- SETTINGS ---------------- */
+function openSettings() {
+  const fees = (CS.user.fees.length ? CS.user.fees : [{ from: '', fee: 0 }]);
+  const cached = Object.values(CS.tmdb).filter(v => !v.none).length;
+  const G = window.CS_GMAIL || {};
+  sheet(`<div class="sheet-head"><h3>Settings</h3><button class="btn ghost" data-close aria-label="Close">✕</button></div>
+    <div class="card"><h3 style="margin:0 0 4px;font-size:17px">A-List membership</h3><p class="note">Your monthly price, and when it changed. Used for subscription fees and net savings.</p>
+      <div id="feeRows" class="form" style="margin-top:12px">${fees.map((f, i) => `<div class="two" data-fee="${i}"><div class="field"><label>From month</label><input type="month" value="${esc(f.from)}"></div><div class="field"><label>Monthly fee ($)</label><input inputmode="numeric" value="${f.fee ? f.fee.toFixed(2) : ''}" placeholder="22.99"></div></div>`).join('')}</div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="feeAdd">+ Price change</button><button class="btn red" id="feeSave" style="flex:1">Save</button></div></div>
+    <div class="card" style="margin-top:12px"><h3 style="margin:0 0 4px;font-size:17px">Posters, runtimes &amp; genres</h3><p class="note">Uses a free TMDB API key (themoviedb.org › Settings › API). Stored only on this device.</p>
+      <div class="field" style="margin-top:10px"><input id="tmdbKey" value="${esc(CS.user.tmdbKey)}" placeholder="TMDB API key or read access token" autocomplete="off"></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn red" id="tmdbGo" style="flex:1">Save &amp; fetch details</button></div>
+      <div class="status" id="tmdbStatus">${cached ? cached + ' movies matched so far.' : ''}</div>
+      <p class="note" style="font-size:11px">This product uses the TMDB API but is not endorsed or certified by TMDB.</p></div>
+    <div class="card" style="margin-top:12px"><h3 style="margin:0 0 4px;font-size:17px">Gmail</h3><p class="note">${G.configured ? 'Reads only AMC ticket, cancellation and refund emails. Tickets with your name count as yours; others count as bought for friends.' : 'Not configured in this build (config.js).'}</p>
+      <button class="btn" id="gSync" style="margin-top:10px;width:100%" ${G.configured ? '' : 'disabled'}>${G.linked && G.linked() ? 'Sync now' : 'Connect Gmail'}</button>
+      ${CS.extra.syncedAt ? `<p class="note">Last synced ${new Date(CS.extra.syncedAt).toLocaleString()}</p>` : ''}</div>
+    <div class="card" style="margin-top:12px"><h3 style="margin:0 0 4px;font-size:17px">Your data</h3><p class="note">${CS.base.demo ? 'You are viewing demo data.' : CS.movies.filter(m => m.mine).length + ' of your movies saved on this device.'} Nothing is uploaded.</p>
+      <div class="chips" style="margin-top:10px"><label class="chip-t" style="cursor:pointer">Import file<input type="file" id="dImport" accept="application/json,.json" hidden></label><button class="chip-t" id="dExport">Export file</button><button class="chip-t" id="dReset">Reset to demo</button></div></div>`);
+  $('feeAdd').onclick = () => { CS.user.fees = readFees().concat([{ from: '', fee: 0 }]); openSettings(); };
+  $('feeRows').querySelectorAll('input[inputmode=numeric]').forEach(moneyInput);
+  $('feeSave').onclick = () => { CS.user.fees = readFees().filter(f => f.from && f.fee > 0); CS.save(); refresh(); closeSheet(); };
+  $('tmdbGo').onclick = async () => {
+    CS.user.tmdbKey = $('tmdbKey').value.trim(); CS.save();
+    if (!CS.user.tmdbKey) { $('tmdbStatus').textContent = 'Enter a key first.'; return; }
+    $('tmdbGo').disabled = true;
+    try {
+      const r = await TMDB.enrich((d, t) => { $('tmdbStatus').textContent = `Looking up movie ${d} of ${t}…`; });
+      $('tmdbStatus').textContent = r.total ? `Matched ${r.found} of ${r.total} new titles.` : 'Everything is already up to date.'; refresh();
+    } catch (e) { $('tmdbStatus').textContent = e.message === 'bad_key' ? 'TMDB rejected that key — check it and try again.' : 'Couldn’t reach TMDB right now.'; }
+    $('tmdbGo').disabled = false;
+  };
+  $('gSync').onclick = () => { closeSheet(); G.sync && G.sync(); };
+  $('dExport').onclick = exportData;
+  $('dImport').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { importData(JSON.parse(await f.text())); closeSheet(); } catch (err) { CS.status('That file couldn’t be imported: ' + err.message); closeSheet(); } };
+  $('dReset').onclick = () => {
+    const b = $('dReset'); if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to erase'; return; }
+    ['cs-data', 'cs-extra', 'cs-user', 'cs-gmail-linked'].forEach(k => { try { localStorage.removeItem(k); } catch (e) { } }); location.reload();
+  };
+}
+function readFees() { return [...document.querySelectorAll('[data-fee]')].map(r => { const [m, f] = r.querySelectorAll('input'); return { from: m.value, fee: parseFloat(f.value) || 0 }; }); }
+function exportData() {
+  const out = { app: 'cinesavings', version: 2, generated: dayKey(new Date()), base: CS.base, extra: CS.extra, user: Object.assign({}, CS.user, { tmdbKey: '' }) };
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
+  a.download = `cinesavings-${dayKey(new Date())}.json`; document.body.appendChild(a); a.click(); a.remove();
+}
+function importData(j) {
+  if (j.app === 'cinesavings' && j.base) { CS.base = Object.assign({}, j.base, { demo: false }); CS.extra = j.extra || CS.extra; CS.user = Object.assign(CS.user, j.user, { tmdbKey: CS.user.tmdbKey }); }
+  else if (Array.isArray(j.rows)) { CS.base = Object.assign({ other: [], knownThreads: [], lastEmail: '2000-01-01', std: {} }, j, { demo: false }); CS.extra = { rows: [], cancels: [], other: [], threads: [], lastEmail: CS.base.lastEmail, syncedAt: null }; }
+  else if (Array.isArray(j.showings)) {
+    CS.base = { generated: j.generated, rows: j.showings.filter(r => r.status !== 'cancelled'), other: j.other_purchases || [], knownThreads: [], std: {}, demo: false,
+      lastEmail: j.showings.reduce((m, r) => (r.showtime || '').slice(0, 10) > m ? r.showtime.slice(0, 10) : m, '2000-01-01') };
+    CS.extra = { rows: [], cancels: [], other: [], threads: [], lastEmail: CS.base.lastEmail, syncedAt: null };
+  } else throw new Error('Unrecognised file');
+  CS.save(); refresh(); CS.status(`Imported ${CS.movies.filter(m => m.mine).length} of your movies.`);
+}
+
+/* ---------------- sheet, navigation ---------------- */
+function sheet(html) { $('sheet').innerHTML = '<div class="grab"></div>' + html; $('sheetBg').classList.add('on'); $('sheet').scrollTop = 0; $('sheet').querySelectorAll('[data-close]').forEach(b => b.onclick = closeSheet); }
+function closeSheet() { $('sheetBg').classList.remove('on'); }
+$('sheetBg').onclick = e => { if (e.target.id === 'sheetBg') closeSheet(); };
+addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+function showView(v) {
+  CS.tab = v;
+  document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
+  const tab = v === 'detail' ? 'home' : v;
+  document.querySelectorAll('nav.tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.tab === tab) || b.removeAttribute('aria-current'));
+  document.querySelectorAll('nav.tabs button').forEach(b => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  render();
+}
+document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { if (b.dataset.tab === 'movies') CS.showUpcoming = false; showView(b.dataset.tab); window.scrollTo(0, 0); });
+$('btnBack').onclick = () => showView('home');
+$('btnSettings').onclick = openSettings;
+document.querySelectorAll('.addBtn').forEach(b => b.onclick = () => openMovieForm(null));
+$('addAudBtn').onclick = () => openAud(CS.screenTheater, null);
+$('screenSortBtn').onclick = () => { CS.user.audSort = CS.user.audSort === 'visits' ? 'number' : 'visits'; CS.save(); renderScreens(); };
+document.querySelectorAll('.filterBtn').forEach(b => b.onclick = () => {
+  sheet(`<div class="sheet-head"><h3>Show</h3><button class="btn ghost" data-close aria-label="Close">✕</button></div><div class="menu">
+    <button data-f="alist" aria-pressed="${CS.user.filter === 'alist'}">A-List Only<div class="note">Movies you saw with your A-List reservation</div></button>
+    <button data-f="all" aria-pressed="${CS.user.filter === 'all'}">All Movies<div class="note">Also paid and free movies you logged</div></button></div>`);
+  $('sheet').querySelectorAll('[data-f]').forEach(o => o.onclick = () => { CS.user.filter = o.dataset.f; CS.save(); closeSheet(); render(); });
+});
+$('movieFilterBtn').onclick = () => {
+  sheet(`<div class="sheet-head"><h3>Movies</h3><button class="btn ghost" data-close aria-label="Close">✕</button></div><div class="menu">${MOVIE_FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${CS.user.movieFilter === k}">${l}</button>`).join('')}</div>`);
+  $('sheet').querySelectorAll('[data-f]').forEach(o => o.onclick = () => { CS.user.movieFilter = o.dataset.f; CS.showUpcoming = false; CS.movieLimit = 60; CS.save(); closeSheet(); renderMovies(); });
+};
+$('q').oninput = () => { CS.movieLimit = 60; renderMovies(); };
+addEventListener('resize', () => { clearTimeout(window._rt); window._rt = setTimeout(render, 150); });
+
+function render() {
+  document.querySelectorAll('.filterBtn').forEach(b => b.innerHTML = ICON.filter + filterLabel());
+  if (CS.tab === 'home') renderHome();
+  else if (CS.tab === 'detail') renderDetail();
+  else if (CS.tab === 'movies') renderMovies();
+  else renderScreens();
+  $('foot').innerHTML = (CS.base.demo ? 'Demo data — open Settings to connect Gmail or import your history.<br>' : '') + (CS.user.tmdbKey ? 'Movie data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.<br>' : '') + 'Cinesavings is not affiliated with AMC Theatres.';
+}
+function refresh() { buildMovies(); render(); }
+CS.refresh = refresh;
+buildMovies();
+if (!(CS.user.fees || []).length && CS.base.demo) CS.user.fees = [{ from: '2025-01', fee: 22.99 }];
 render();
+if (CS.user.tmdbKey) TMDB.enrich().then(r => { if (r.found) refresh(); }).catch(() => { });

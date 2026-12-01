@@ -16,10 +16,10 @@
 - [ ] Background refresh on app open
 
 ## v0.3 — richer data
-- [ ] TMDB integration: posters, genres, runtime → favorite genres, cost per hour
+- [x] TMDB integration: posters, genres, runtime → favorite genres, cost per hour
 - [ ] Monthly Rewind: shareable recap card (poster grid, savings, top format)
-- [ ] Manual logging & Plan Ahead for showings not in email
-- [ ] Editable premium-auditorium list per theater
+- [x] Manual logging for showings not in email (with concessions)
+- [x] Screens: per-auditorium format, screen size, aspect ratio, favorite seat, notes
 
 ## v0.4 — more chains
 - [ ] Regal Unlimited, Cinemark Movie Club parsers

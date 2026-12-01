@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#070707">
+<meta name="theme-color" content="#000000">
 <meta name="description" content="Cinesavings — track every movie you watch and how much your theater membership saves you.">
 <title>Cinesavings</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,107 +13,53 @@
 </head>
 <body>
 <div class="wrap">
-  <header class="top">
-    <div class="logo" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8a2 2 0 0 0 0 4v4a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-4a2 2 0 0 1 0-4V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z" transform="translate(0 2)"/><path d="M14 5v2M14 10v2M14 15v2" transform="translate(0 2)"/></svg></div>
-    <div style="flex:1"><h1>Cinesavings</h1><p id="subtitle"></p></div><button class="btn" id="syncBtn" title="Check Gmail for new AMC emails">↻ Sync</button><button class="btn" id="dataBtn" title="Data &amp; settings" aria-label="Data and settings">⚙</button>
-  </header>
-  <div class="sync" id="syncMsg" style="font-size:12px;color:var(--text-muted);margin:-10px 0 14px"></div>
-  <div class="filters" id="years" role="group" aria-label="Year"></div>
-
-  <!-- OVERVIEW -->
-  <section class="view on" id="v-overview">
-    <div class="hero">
-      <div class="lab">Total saved with A-List</div>
-      <div class="big" id="h-saved"></div>
-      <div class="sub" id="h-sub"></div>
+  <!-- HOME -->
+  <section class="view on" id="v-home">
+    <div class="topbar">
+      <button class="icon-btn" id="btnSettings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="#ef4b3f" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      <div class="sp"></div>
+      <button class="pill filterBtn"></button>
+      <button class="plus-btn addBtn" aria-label="Add a movie"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
     </div>
-    <div class="grid">
-      <div class="tile"><div class="k">Movies watched</div><div class="v" id="t-watched"></div><div class="s" id="t-unique"></div></div>
-      <div class="tile"><div class="k">Bought for friends</div><div class="v" id="t-paid"></div><div class="s" id="t-paid-s">tickets for friends</div></div>
-      <div class="tile"><div class="k">Avg ticket value</div><div class="v" id="t-avg"></div><div class="s">per showing you attended</div></div>
-      <div class="tile"><div class="k">Upcoming</div><div class="v" id="t-cancel"></div><div class="s" id="t-upcoming"></div></div>
-    </div>
-    <div class="card">
-      <h2>Movies per month</h2>
-      <p class="note">Movies you watched each month. Hover a bar for details.</p>
-      <svg class="chart" id="c-monthly" height="220"></svg>
-    </div>
-    <div class="two">
-      <div class="card"><h2>Formats</h2><p class="note">Share of showings watched</p><div id="c-fmt-mini"></div></div>
-      <div class="card"><h2>Top theatres</h2><p class="note">Showings watched</p><div id="c-theatre"></div></div>
-    </div>
+    <h1 class="title">Home</h1>
+    <div class="status" id="status"></div>
+    <div id="home"></div>
   </section>
 
-  <!-- FORMATS -->
-  <section class="view" id="v-formats">
-    <div class="grid" id="hab-tiles"></div>
-    <div class="two">
-      <div class="card"><h2>When you go</h2><p class="note">Showings by day and time of day</p><div id="c-heat"></div></div>
-      <div class="card"><h2>Favourite days</h2><p class="note">Showings watched</p><div id="c-dow"></div></div>
+  <!-- DETAIL PAGES (What / When / Where I Watch) -->
+  <section class="view" id="v-detail">
+    <div class="page-head">
+      <button class="icon-btn" id="btnBack" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2 id="detailTitle"></h2>
+      <button class="pill pill-sm filterBtn"></button>
     </div>
-    <div class="two">
-      <div class="card"><h2>Rewatches</h2><p class="note">Movies you saw more than once</p><div id="c-rewatch" class="mini-list"></div></div>
-      <div class="card"><h2>Double features</h2><p class="note">Days with two or more movies</p><div id="c-double" class="mini-list"></div></div>
-    </div>
-    <div class="grid" id="fmt-tiles"></div>
-    <div class="card"><h2>What you watch it in</h2><p class="note" id="fmt-note"></p><div id="c-fmt"></div></div>
-    <div class="card"><h2>Premium formats over time</h2><p class="note">Showings per quarter, by format</p><div class="legend" id="fmt-legend"></div><svg class="chart" id="c-fmt-time" height="220"></svg></div>
-    <div class="card"><h2>Languages</h2><p class="note">Original-language showings with subtitles</p><div id="c-lang"></div></div>
-  </section>
-
-  <!-- MONEY -->
-  <section class="view" id="v-money">
-    <div class="card" style="margin-top:0"><h2>How I spend</h2><p class="note" id="sp-note"></p><div class="legend" id="sp-legend"></div><div class="spendbar" id="sp-bar"></div><table id="sp-table"></table></div>
-    <div class="sec-title">A-List savings</div>
-    <div class="grid">
-      <div class="tile"><div class="k">A-List reservations</div><div class="v" id="a-n"></div><div class="s">showings covered by A-List</div></div>
-      <div class="tile"><div class="k">Ticket value covered</div><div class="v" id="a-tix"></div><div class="s">face value A-List paid</div></div>
-      <div class="tile"><div class="k">Fees waived</div><div class="v" id="a-fee"></div><div class="s">convenience fees</div></div>
-      <div class="tile"><div class="k">Net after membership</div><div class="v" id="a-net"></div><div class="s" id="a-net-s"></div></div>
-    </div>
-    <div class="card">
-      <h2>Membership cost</h2>
-      <p class="note">Your fee isn't in your AMC emails. Enter it to see net savings (saved on this device).</p>
-      <div class="split">
-        <label class="muted" style="font-size:12px">Monthly A-List fee ($)<input type="number" id="fee" step="0.01" min="0" placeholder="e.g. 23.99"></label>
-        <label class="muted" style="font-size:12px">Member since (month)<input type="month" id="since" style="width:100%;background:var(--surface-1);border:1px solid var(--line);color:var(--text-primary);border-radius:12px;padding:10px 14px;font:inherit"></label>
-      </div>
-    </div>
-    <div class="card"><h2>A-List savings by month</h2><p class="note">Ticket value + waived fees</p><svg class="chart" id="c-savings" height="200"></svg></div>
-
-    <div class="sec-title">Tickets for friends</div>
-    <div class="grid">
-      <div class="tile"><div class="k">Spent on friends</div><div class="v" id="p-total"></div><div class="s">tickets incl. tax</div></div>
-      <div class="tile"><div class="k">Seats bought</div><div class="v" id="p-n"></div><div class="s">for friends</div></div>
-      <div class="tile"><div class="k">Orders</div><div class="v" id="p-visits"></div><div class="s">with a friend's ticket</div></div>
-      <div class="tile"><div class="k">Other AMC purchases</div><div class="v" id="p-other"></div><div class="s">food / Popcorn Pass</div></div>
-    </div>
-    <div class="card"><h2>Tickets you bought for friends</h2><p class="note">Tickets without your name on them; they don't count as your movies or savings</p><div style="overflow-x:auto"><table id="paid-table"></table></div></div>
-  </section>
-
-  <!-- THEATERS -->
-  <section class="view" id="v-theaters">
-    <div class="grid" id="th-tiles"></div>
-    <div id="th-list"></div>
+    <div id="detail"></div>
   </section>
 
   <!-- MOVIES -->
   <section class="view" id="v-movies">
-    <div class="row"><input type="search" id="q" placeholder="Search movies or theatres"></div>
-    <div class="filters" id="status-f" role="group" aria-label="Status"></div>
-    <div class="muted" id="count" style="font-size:12px;margin:0 0 10px"></div>
-    <div class="list" id="movies"></div>
+    <div class="topbar"><div class="sp"></div><button class="pill" id="movieFilterBtn"></button>
+      <button class="plus-btn addBtn" aria-label="Add a movie"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <h1 class="title">Movies</h1>
+    <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search" aria-label="Search movies"></div>
+    <div id="movies"></div>
+  </section>
+
+  <!-- SCREENS -->
+  <section class="view" id="v-screens">
+    <div class="topbar"><div class="sp"></div><button class="pill" id="screenSortBtn"></button>
+      <button class="plus-btn" id="addAudBtn" aria-label="Add an auditorium"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <h1 class="title">Screens</h1>
+    <div id="screens"></div>
   </section>
 
   <p class="foot" id="foot"></p>
 </div>
 
 <nav class="tabs" aria-label="Sections">
-  <button data-v="overview" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-8 9 8v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Overview</button>
-  <button data-v="movies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>Movies</button>
-  <button data-v="formats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Insights</button>
-  <button data-v="theaters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Theaters</button>
-  <button data-v="money"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M15 9a3 3 0 0 0-3-1.5c-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2A3.5 3.5 0 0 1 9 15M12 6v1.5M12 16.5V18"/></svg>Money</button>
+  <button data-tab="home" aria-current="page"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 2 11.5h3V21h5.5v-6h3v6H19v-9.5h3z"/></svg>Home</button>
+  <button data-tab="movies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4M7 12h10"/></svg>Movies</button>
+  <button data-tab="screens"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="4" width="20" height="13" rx="2.5"/><rect x="7" y="19" width="10" height="2" rx="1"/></svg>Screens</button>
 </nav>
 <div class="tip" id="tip"></div>
 <div class="sheet-bg" id="sheetBg"><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>

@@ -19,15 +19,19 @@ Cinesavings reads your AMC Theatres ticket emails, ignores cancelled reservation
 
 | | |
 |---|---|
-| 💰 **Savings tracker** | A-List ticket value + waived convenience fees, net of your membership fee |
-| 🎟️ **Your tickets vs friends'** | Only tickets with your name on them count as your movies and savings; tickets you buy for friends show up as spending |
-| 🎬 **Every showing** | Searchable list with theater, auditorium, seat, format and language |
-| 🔎 **Movie details** | Per-showing breakdown, rewatch count, IMDb & Letterboxd links, format correction |
-| 📊 **Insights** | Day × time-of-day heatmap, favorite night, rewatches, double features, cost per movie |
-| 📍 **Theaters** | Visits, auditoriums used, premium screens, favorite seat, every movie per auditorium |
-| 💸 **How I spend** | Membership, your paid tickets, friends' extra seats, food & Popcorn Pass |
+| 🏠 **Home** | A-List savings so far with savings ring, ticket value vs subscription fees, movies & hours watched, cost per movie / hour, 4-movie weeks, money-spent breakdown |
+| 🎬 **What I Watch** | Format mix (# / %), 3D and PLF counts, favorite genre, top genres, languages, most rewatched |
+| 📅 **When I Watched** | Weekly streak (Fri–Thu A-List weeks), most days in a row, most in a day, double features, favorite day/time, movies per month, day × time heatmap |
+| 📍 **Where I Watch** | Theaters, favorite auditoriums and seat |
+| 🎞️ **Movies** | Posters and runtimes (TMDB), search, filters (A-List / Paid / For friends), upcoming movies, edit any movie, add movies manually (other theaters, paid, free) with concessions — price fields auto-insert the decimal (type 1599 → 15.99) |
+| 🖥️ **Screens** | Per theater: notes, and per auditorium: format, projector, screen size, aspect ratio, favorite seat, notes, and every movie you saw there |
+| 🎟️ **Your tickets vs friends'** | Only tickets with your name count as your movies and savings; tickets you buy for friends count as spending |
 | 🔄 **Gmail sync** | Reads only AMC order / cancellation / refund emails; cancellations are removed automatically |
-| 🔒 **Private by design** | Data stays on the device (local storage). Import / export a JSON file to move it |
+| 🔒 **Private by design** | Everything stays on the device. Import / export a JSON file to move it |
+
+**Filters & periods:** switch between *A-List Only* and *All Movies*, and step through *All Time* or any year.
+
+**Posters, runtimes & genres** come from [TMDB](https://www.themoviedb.org/). Add a free TMDB API key in *Settings*; it's stored only on your device. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Project layout
 

@@ -28,7 +28,7 @@ function parseMessage(m){const subj=m.subject||'',t=cleanBody(m.plaintextBody);
     const aud=(seg.match(/Auditorium:\s*(\S+)/)||[])[1]||null,seats=((seg.match(/Reserved Seats:\s*(.+)/)||[])[1]||'').trim()||null;
     const named=!!acct&&bl.slice(si,si+40).some(l=>{l=l.trim();return l===acct||(acct2&&l.startsWith(acct2)&&!/ - #/.test(l))});
     const unit=qty?gross/qty:0;let fmt='Standard',src='default';
-    if(/IMAX/i.test(title)){fmt='IMAX';src='title'}else if(KNOWN[theatre+'|'+aud]){fmt=KNOWN[theatre+'|'+aud];src='auditorium'}else if(unit>=14&&unit>=(BASE.std[theatre]||unit)*1.3){fmt='Premium (PLF)';src='price'}
+    if(/IMAX/i.test(title)){fmt='IMAX';src='title'}else if(KNOWN[theatre+'|'+aud]){fmt=KNOWN[theatre+'|'+aud];src='auditorium'}else if(unit>=14&&unit>=((window.CS_STD||{})[theatre]||unit)*1.3){fmt='Premium (PLF)';src='price'}
     const lang=(extra.map(e=>(e.match(/(\w+) Spoken with English Subtitles/)||[])[1]).find(Boolean))||'English';
     tix.push({title,showtime:parseShow(bl[si]),theatre,auditorium:aud,seats,format:fmt,format_source:src,language:lang,qty,alist_tickets:an,paid_tickets:qty-an,
       ticket_price:Math.round(unit*100)/100,gross:Math.round(gross*100)/100,alist_savings:named?Math.round(as*100)/100:0,waived_fee:named&&qty?Math.round(waived*an/qty*100)/100:0,mine:named,friend_seats:named?qty-an:qty,special:/Fan Event|Early Access|Anniversary|Exclusive|Present/.test(title)})});
