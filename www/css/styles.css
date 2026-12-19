@@ -30,7 +30,11 @@ a{color:#ff8f9c}
 .num{font-variant-numeric:tabular-nums}
 
 /* top bar */
-.topbar{display:flex;align-items:center;gap:10px;min-height:52px}
+.topbar{display:flex;align-items:center;gap:10px;min-height:52px;flex-wrap:wrap;margin-bottom:12px}
+.topbar>#btnSettings{order:1}.topbar>.sp{order:2}.topbar>.pill{order:3}.topbar>.plus-btn{order:4}
+.topbar>h1.title{order:5;flex-basis:100%;margin:2px 0 0}
+.topbar>.years{order:6;flex-basis:100%;margin:0}
+nav.tabs .nav-settings{display:none}
 .topbar .sp{flex:1}
 .icon-btn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;cursor:pointer;color:var(--text-2)}
 .icon-btn:hover{border-color:var(--line-2);color:var(--text)}
@@ -54,7 +58,7 @@ h1.title{font-family:var(--display);font-weight:800;font-size:46px;line-height:1
 .step-btn svg{width:16px;height:16px}
 
 /* ---------- year tabs ---------- */
-.years{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 12px;padding-bottom:2px}
+.years{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 12px;padding-bottom:2px;min-width:0}
 .years::-webkit-scrollbar{display:none}
 .years button{flex:0 0 auto;border:1px solid var(--line);background:var(--panel);color:var(--text-2);border-radius:10px;padding:8px 14px;font-family:var(--display);font-weight:800;font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;gap:8px}
 .years button i{font-style:normal;font-family:var(--body);font-weight:600;font-size:11.5px;color:#ff9aa7;background:#e8344c22;border-radius:6px;padding:3px 6px}
@@ -124,7 +128,7 @@ h1.title{font-family:var(--display);font-weight:800;font-size:46px;line-height:1
 .reel{display:grid;grid-auto-flow:column;grid-auto-columns:104px;gap:12px;overflow-x:auto;scrollbar-width:none;margin:0 -18px;padding:0 18px 2px}
 .reel::-webkit-scrollbar{display:none}
 .more-rw{margin-top:14px}
-.panel.mw{margin-top:14px}
+.panel.mw{margin-top:0}
 .reel .it{transition:transform .15s}
 .reel .it:hover{transform:translateY(-2px)}
 .reel .it{cursor:pointer;min-width:0}
@@ -293,9 +297,25 @@ nav.tabs .brand{display:none}
   nav.tabs button{flex-direction:row;justify-content:flex-start;gap:12px;font-size:15px;padding:11px 12px;border-radius:11px;min-width:0;width:100%;color:var(--text-2)}
   nav.tabs button svg{width:20px;height:20px}
   nav.tabs button:hover{background:var(--panel);color:var(--text)}
-  h1.title{font-size:52px;margin:2px 0 18px}
+  h1.title{font-size:40px}
+  .topbar{flex-wrap:nowrap;min-height:48px;margin-bottom:14px;gap:12px}
+  .topbar>*{order:0!important}
+  .topbar>#btnSettings{display:none}
+  .topbar>h1.title{flex-basis:auto;margin:0 8px 0 0;line-height:1}
+  .topbar>.years{flex-basis:auto;flex:0 1 auto}
+  .years button{padding:7px 12px;font-size:18px}
+  .pill-sm{height:36px}
+  .topbar .plus-btn{width:36px;height:36px;border-radius:10px}
+  .topbar .plus-btn svg{width:18px;height:18px}
+  nav.tabs .nav-settings{display:flex;margin-top:auto}
+  .sum-main{padding:20px 26px}
+  .sum-main .big{font-size:80px}
+  .sum-kv .c{padding:12px 20px}
+  .sum-kv .v{font-size:34px}
+  .panel.mw .reel{max-width:none}
+  .panel.mw{margin-top:0}
   .reel{grid-auto-flow:row;grid-template-columns:repeat(5,minmax(0,1fr));max-width:900px;margin:0;padding:0;overflow:visible}
-  .panel.mw{margin-top:16px}
+
   .strip{grid-template-columns:repeat(6,1fr)}
   .strip .s{border-top:0!important;border-right:1px solid var(--line)!important}
   .strip .s:last-child{border-right:0!important}

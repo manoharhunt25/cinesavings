@@ -433,7 +433,6 @@ function renderHome() {
   if (withRt && feeOk) kv.push(['Cost per hour', usd(spent / hrs), '']);
   const thisYear = new Date().getFullYear();
   $('home').innerHTML = `
-    <div class="years" role="tablist" aria-label="Period">${[...years()].reverse().map(y => `<button role="tab" data-year="${y}" aria-selected="${CS.period === y}" class="${y === thisYear ? 'now' : ''}">${y}${y === thisYear ? '<i>This year</i>' : ''}</button>`).join('')}<button role="tab" data-year="all" aria-selected="${CS.period === 'all'}">All time</button></div>
     <section class="summary">
       <div class="sum-main">
         <p class="lbl">Saved with A-List${CS.period === 'all' ? ', all time' : ' in ' + CS.period}</p>
@@ -443,25 +442,26 @@ function renderHome() {
       </div>
       <div class="sum-kv">${kv.map(([k, v, sm]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div>${sm ? `<div class="s">${sm}</div>` : ''}</div>`).join('')}</div>
     </section>
-    <section class="panel mw">${panelHead('Most watched')}
+    <div class="board">
+    <section class="panel mw w7">${panelHead('Most watched')}
       ${I.rewatch.length ? `<div class="reel">${I.rewatch.slice(0, 5).map(v => { const r = groupRep(v); return `<div class="it" data-movie="${esc(r.id)}" data-tip="${esc(v.map(m => shortDate(m.date) + ', ' + m.theatre.replace(/^AMC /, '')).join('<br>'))}">${poster(r).replace('</div>', `<span class="x">${v.length}×</span></div>`)}<div class="t">${esc(cleanTitle(r.title))}</div><div class="c">${plural(v.length, 'time')}</div></div>`; }).join('')}</div>
         `
         : `<div class="empty">No repeat viewings${CS.period === 'all' ? '' : ' in ' + CS.period}.</div>`}
     </section>
-    ${!withRt && ms.length ? `<p class="note" style="margin:8px 2px 0">Add a free TMDB key in <a href="#" class="toSettings">Settings</a> to see hours watched, posters and genres.</p>` : ''}
-    <div class="board">
-      <section class="panel w8">${panelHead('Movies per month', 'when')}<div class="line" id="homeLine"></div></section>
-      <section class="panel w4">${panelHead('Money spent')}
+      <section class="panel w5">${panelHead('Money spent')}
         <div class="stack">${parts.filter(p => p[1] > 0).map(p => `<i data-tip="${esc(p[0])}: ${usd(p[1])}" style="flex:${p[1]};background:${p[2]}"></i>`).join('')}</div>
         <div class="lgd">${parts.map(p => `<div class="r"><i class="sw" style="background:${p[2]}"></i><span class="nm">${p[0]}</span><span class="n">${p[0] === 'A-List membership' && !fees.set ? '—' : usd(p[1])}</span></div>`).join('')}
         <div class="r"><span class="nm" style="color:var(--text);font-weight:700">Total</span><span class="n">${usd(ptotal)}</span></div></div></section>
+      <section class="panel w12">${panelHead('Movies per month', 'when')}<div class="line" id="homeLine"></div></section>
       <section class="panel w6">${panelHead('Formats', 'what')}${fmt.length ? stackHTML(fmt, k => FMT_COLOR[k] || 'var(--f-other)', fmtShort) : '<div class="empty">No movies in this period</div>'}</section>
       <section class="panel w6">${panelHead('Where I watch', 'where')}${hbars(I.theaters.slice(0, 5).map(([k, v]) => [k.replace(/^AMC /, ''), v]))}</section>
       <section class="panel w12">${panelHead('Languages', 'what')}${I.langs.length ? hbars(I.langs.slice(0, 5), v => `${v} <span class="muted" style="font-weight:400">${Math.round(v / ms.length * 100)}%</span>`) : '<div class="empty">No movies in this period</div>'}</section>
       <section class="panel w12">${panelHead('Highlights')}<div class="hl">${hl.map(([k, v, sm]) => `<div class="r"><span class="k">${k}</span><span class="v">${v}${sm ? `<small>${sm}</small>` : ''}</span></div>`).join('')}</div></section>
-    </div>`;
+    </div>
+    ${!withRt && ms.length ? `<p class="note" style="margin:8px 2px 0">Add a free TMDB key in <a href="#" class="toSettings">Settings</a> to see hours watched, posters and genres.</p>` : ''}`;
+  $('homeYears').innerHTML = `${[...years()].reverse().map(y => `<button role="tab" data-year="${y}" aria-selected="${CS.period === y}" class="${y === thisYear ? 'now' : ''}">${y}${y === thisYear ? '<i>This year</i>' : ''}</button>`).join('')}<button role="tab" data-year="all" aria-selected="${CS.period === 'all'}">All time</button>`;
   bindCommon($('home'));
-  $('home').querySelectorAll('[data-year]').forEach(b => b.onclick = () => { CS.period = b.dataset.year === 'all' ? 'all' : +b.dataset.year; render(); });
+  $('homeYears').querySelectorAll('[data-year]').forEach(b => b.onclick = () => { CS.period = b.dataset.year === 'all' ? 'all' : +b.dataset.year; render(); });
   const sf = $('setFee'); if (sf) sf.onclick = e => { e.preventDefault(); openSettings(); };
   $('home').querySelectorAll('.toSettings').forEach(a => a.onclick = e => { e.preventDefault(); openSettings(); });
   drawBars($('homeLine'), ser.labels, ser.values, ser.keys.map((k, i) => `${k}: ${plural(ser.values[i], 'movie')}`));
@@ -751,9 +751,10 @@ function showView(v) {
   document.querySelectorAll('nav.tabs button').forEach(b => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   render();
 }
-document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { if (b.dataset.tab === 'movies') CS.showUpcoming = false; showView(b.dataset.tab); window.scrollTo(0, 0); });
+document.querySelectorAll('nav.tabs button[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'movies') CS.showUpcoming = false; showView(b.dataset.tab); window.scrollTo(0, 0); });
 $('btnBack').onclick = () => showView('home');
 $('btnSettings').onclick = openSettings;
+$('btnSettingsNav').onclick = openSettings;
 document.querySelectorAll('.addBtn').forEach(b => b.onclick = () => openMovieForm(null));
 $('addAudBtn').onclick = () => openAud(CS.screenTheater, null);
 $('screenSortBtn').onclick = () => { CS.user.audSort = CS.user.audSort === 'visits' ? 'number' : 'visits'; CS.save(); renderScreens(); };
