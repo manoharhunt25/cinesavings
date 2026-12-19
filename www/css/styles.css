@@ -31,10 +31,15 @@ a{color:#ff8f9c}
 
 /* top bar */
 .topbar{display:flex;align-items:center;gap:10px;min-height:52px;flex-wrap:wrap;margin-bottom:12px}
-.topbar>#btnSettings{order:1}.topbar>.sp{order:2}.topbar>.pill{order:3}.topbar>.plus-btn{order:4}
+.topbar>#btnSettings{order:1}.topbar>.sync-btn{order:3}.topbar>.sp{order:2}.topbar>.pill{order:3}.topbar>.plus-btn{order:4}
 .topbar>h1.title{order:5;flex-basis:100%;margin:2px 0 0}
 .topbar>.years{order:6;flex-basis:100%;margin:0}
 nav.tabs .nav-settings{display:none}
+.sync-btn{position:relative;color:var(--text-2)}
+.sync-btn i{position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--good);box-shadow:0 0 0 2px var(--panel)}
+.sync-btn.need i{background:var(--accent)}
+.sync-btn.spin svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .topbar .sp{flex:1}
 .icon-btn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;cursor:pointer;color:var(--text-2)}
 .icon-btn:hover{border-color:var(--line-2);color:var(--text)}
@@ -305,7 +310,8 @@ nav.tabs .brand{display:none}
   .topbar>.years{flex-basis:auto;flex:0 1 auto}
   .years button{padding:7px 12px;font-size:18px}
   .pill-sm{height:36px}
-  .topbar .plus-btn{width:36px;height:36px;border-radius:10px}
+  .topbar .plus-btn,.topbar .sync-btn{width:36px;height:36px;border-radius:10px}
+  .sync-btn i{top:5px;right:5px}
   .topbar .plus-btn svg{width:18px;height:18px}
   nav.tabs .nav-settings{display:flex;margin-top:auto}
   .sum-main{padding:20px 26px}

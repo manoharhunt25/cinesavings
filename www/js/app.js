@@ -695,8 +695,8 @@ function openSettings() {
       <div style="display:flex;gap:8px;margin-top:10px"><button class="btn red" id="tmdbGo" style="flex:1">Save &amp; fetch details</button></div>
       <div class="status" id="tmdbStatus">${cached ? cached + ' movies matched so far.' : ''}</div>
       <p class="note" style="font-size:11px">This product uses the TMDB API but is not endorsed or certified by TMDB.</p></div>
-    <div class="card" style="margin-top:12px"><h3 style="margin:0 0 4px;font-size:17px">Gmail</h3><p class="note">${G.configured ? 'Reads only AMC ticket, cancellation and refund emails. Tickets with your name count as yours; others count as bought for friends.' : 'Not configured in this build (config.js).'}</p>
-      <button class="btn" id="gSync" style="margin-top:10px;width:100%" ${G.configured ? '' : 'disabled'}>${G.linked && G.linked() ? 'Sync now' : 'Connect Gmail'}</button>
+    <div class="card" style="margin-top:12px"><h3 style="margin:0 0 4px;font-size:17px">Google account</h3><p class="note">${G.configured ? 'Sign in on each device to see the same data everywhere. Your data is saved in a private app folder in your Google Drive, and the app reads only AMC and Marcus ticket emails.' : 'Not configured in this build (config.js).'}</p>
+      <button class="btn red" id="gSync" style="margin-top:10px;width:100%" ${G.configured ? '' : 'disabled'}>${G.linked && G.linked() ? 'Sync now' : 'Sign in with Google'}</button>
       ${CS.extra.syncedAt ? `<p class="note">Last synced ${new Date(CS.extra.syncedAt).toLocaleString()}</p>` : ''}</div>
     <div class="card" style="margin-top:12px"><h3 style="margin:0 0 4px;font-size:17px">Your data</h3><p class="note">${CS.base.demo ? 'You are viewing demo data.' : CS.movies.filter(m => m.mine).length + ' of your movies saved on this device.'} Nothing is uploaded.</p>
       <div class="chips" style="margin-top:10px"><label class="chip-t" style="cursor:pointer">Import file<input type="file" id="dImport" accept="application/json,.json" hidden></label><button class="chip-t" id="dExport">Export file</button><button class="chip-t" id="dReset">Reset to demo</button></div></div>`);
@@ -713,7 +713,7 @@ function openSettings() {
     } catch (e) { $('tmdbStatus').textContent = e.message === 'bad_key' ? 'TMDB rejected that key — check it and try again.' : 'Couldn’t reach TMDB right now.'; }
     $('tmdbGo').disabled = false;
   };
-  $('gSync').onclick = () => { closeSheet(); G.sync && G.sync(); };
+  $('gSync').onclick = () => { closeSheet(); if (window.CS_CLOUD) window.CS_CLOUD.sync(true); else if (G.sync) G.sync(); };
   $('dExport').onclick = exportData;
   $('dImport').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { importData(JSON.parse(await f.text())); closeSheet(); } catch (err) { CS.status('That file couldn’t be imported: ' + err.message); closeSheet(); } };
   $('dReset').onclick = () => {

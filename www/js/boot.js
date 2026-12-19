@@ -1,6 +1,6 @@
 /* Cinesavings — loads the user's saved data (or the demo set), then starts the app. */
 (function () {
-  const V = '13'; // bump on every release so browsers fetch fresh files
+  const V = '14'; // bump on every release so browsers fetch fresh files
   const loadScript = src => new Promise((ok, fail) => {
     const s = document.createElement('script');
     s.src = src + '?v=' + V; s.onload = ok; s.onerror = () => fail(new Error('Could not load ' + src));
@@ -21,6 +21,7 @@
     .then(() => loadScript('js/parser.js'))
     .then(() => loadScript('js/app.js'))
     .then(() => loadScript('js/gmail.js'))
+    .then(() => loadScript('js/cloud.js'))
     .catch(err => {
       document.body.insertAdjacentHTML('afterbegin',
         `<p style="color:#fff;padding:20px">Cinesavings couldn't start: ${err.message}</p>`);

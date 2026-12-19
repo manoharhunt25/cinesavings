@@ -2,9 +2,10 @@
    Needs window.CS_CONFIG.googleClientId (config.js). Exposes window.CS_GMAIL = {configured, linked(), sync()}. */
 (function () {
   const cfg = window.CS_CONFIG || {};
-  const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+  const GMAIL = 'https://www.googleapis.com/auth/gmail.readonly', DRIVE = 'https://www.googleapis.com/auth/drive.appdata';
+  const SCOPE = GMAIL + ' ' + DRIVE; // Gmail (read ticket emails) + Drive app folder (sync your data across devices)
   const QUERY = '(from:amctheatres.com (subject:"Order Number" OR subject:Cancelation OR subject:Refund)) OR (from:tickets@marcustheatres.com (subject:"ticket purchase" OR subject:canceled OR subject:"Subscription Confirmation" OR subject:"received your payment"))';
-  let token = null, expiry = 0, busy = false;
+  let token = null, expiry = 0, busy = false, drive = false;
   const linked = () => { try { return localStorage.getItem('cs-gmail-linked') === '1'; } catch (e) { return false; } };
 
   function loadGis() {
@@ -17,7 +18,14 @@
     return new Promise((ok, fail) => {
       const client = google.accounts.oauth2.initTokenClient({
         client_id: cfg.googleClientId, scope: SCOPE,
-        callback: r => { if (r.error) return fail(Object.assign(new Error(r.error), { code: r.error })); token = r.access_token; expiry = Date.now() + (r.expires_in || 3600) * 1000; try { localStorage.setItem('cs-gmail-linked', '1'); } catch (e) { } ok(token); },
+        callback: r => {
+          if (r.error) return fail(Object.assign(new Error(r.error), { code: r.error }));
+          token = r.access_token; expiry = Date.now() + (r.expires_in || 3600) * 1000;
+          drive = google.accounts.oauth2.hasGrantedAllScopes(r, DRIVE);
+          try { localStorage.setItem('cs-gmail-linked', '1'); if (drive) localStorage.setItem('cs-drive-linked', '1'); } catch (e) { }
+          if (!drive) return fail(Object.assign(new Error('scope'), { code: 'scope' }));
+          ok(token);
+        },
         error_callback: e => fail(Object.assign(new Error(e.type || 'popup_failed'), { code: e.type || 'popup_failed' }))
       });
       client.requestAccessToken({ prompt: interactive ? 'consent' : '' });
@@ -38,7 +46,7 @@
     return { subject: h('subject'), date: new Date(+m.internalDate).toISOString(), plaintextBody: pl ? b64(pl.body.data) : ht ? htmlToText(b64(ht.body.data)) : '' };
   }
 
-  async function sync() {
+  async function sync(opts = {}) {
     if (busy || !cfg.googleClientId) return; busy = true;
     const CS = window.CS;
     try {
@@ -68,7 +76,7 @@
         if (i % 25 === 24) CS.save();
       }
       CS.extra.syncedAt = new Date().toISOString(); CS.save(); CS.refresh();
-      CS.status(fresh.length ? `Synced · ${added} new ticket${added === 1 ? '' : 's'}${canc ? `, ${canc} cancellation${canc === 1 ? '' : 's'} removed` : ''}` : `Up to date · checked ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`);
+      if (!opts.quiet || fresh.length) CS.status(fresh.length ? `Synced · ${added} new ticket${added === 1 ? '' : 's'}${canc ? `, ${canc} cancellation${canc === 1 ? '' : 's'} removed` : ''}` : `Up to date · checked ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`);
     } catch (e) {
       console.warn(e);
       const why = { popup_closed: 'Sign-in was closed', access_denied: 'Gmail access was declined', popup_failed: 'Sign-in popup was blocked', expired: 'Google session expired — try again', gis: 'Google sign-in couldn’t load' }[e.code];
@@ -76,5 +84,12 @@
     } finally { busy = false; }
   }
   window.CS_GMAIL = { configured: !!cfg.googleClientId, linked, sync };
+  window.CS_GOOGLE = {
+    configured: !!cfg.googleClientId, linked, getToken,
+    hasToken: () => !!token && Date.now() < expiry - 60000,
+    hasDrive: () => { try { return localStorage.getItem('cs-drive-linked') === '1'; } catch (e) { return false; } },
+    reset: () => { token = null; }
+  };
+  if (linked() && cfg.googleClientId) loadGis().catch(() => { }); // preload so the sign-in popup opens straight from a tap
   if (linked() && cfg.googleClientId && window.CS.extra.syncedAt) window.CS.status(`Last synced ${new Date(window.CS.extra.syncedAt).toLocaleString()}`);
 })();
