@@ -185,11 +185,17 @@ function dedupeShowings(list) {
   const rank = m => (m.source === 'manual' ? 1 : String(m.order).startsWith('amc-site') ? 0 : 2);
   list.forEach(m => {
     if (!m.mine) { keep.push(m); return; }
-    const k = movieKey(m), prev = (idx.get(k) || []).find(o => Math.abs(o.date - m.date) <= 30 * 6e4);
+    const site = x => String(x.order).startsWith('amc-site');
+    const sameDay = (a, b) => a.date.toDateString() === b.date.toDateString() && a.theatre === b.theatre;
+    // same showing: within 30 minutes, or an AMC-history entry on the same day and theater as an order
+    // email (the ticket was exchanged for another time, which AMC doesn't email about)
+    const k = movieKey(m), prev = (idx.get(k) || []).find(o => Math.abs(o.date - m.date) <= 30 * 6e4 || (site(o) !== site(m) && sameDay(o, m)));
     if (!prev) { keep.push(m); idx.set(k, (idx.get(k) || []).concat(m)); return; }
     const asFriends = x => Object.assign(x, { mine: false, access: 'friends', friendPaid: (x.friendPaid || 0) + (x.myPaid || 0), myPaid: 0, alistValue: 0, feeWaived: 0, friendSeats: x.qty || 1 });
     let drop = m;
     if (rank(m) > rank(prev)) { keep[keep.indexOf(prev)] = m; idx.set(k, idx.get(k).map(o => o === prev ? m : o)); drop = prev; }
+    const kept = drop === m ? prev : m;
+    if (site(drop) && !site(kept) && Math.abs(drop.date - kept.date) > 30 * 6e4) { kept.date = drop.date; kept.showtime = drop.showtime; kept.exchanged = true; } // history has the time you went
     // two real orders for the same showing: you sat in one, the other was for friends
     if (rank(drop) === 2 && drop.access !== 'alist') keep.push(asFriends(drop));
   });
@@ -304,14 +310,17 @@ function drawBars(el, labels, values, tips) {
   const bw = (W - L - R) / n, gap = Math.min(6, bw * .22), y = v => T + (H - T - B) * (1 - v / top);
   const every = Math.ceil(n / Math.floor((W - L) / 40)), cur = new Date(), curKey = `${MONTHS[cur.getMonth()]} ${cur.getFullYear()}`;
   let g = '';
+  g += `<defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef5566"/><stop offset="1" stop-color="#9e2b3a"/></linearGradient><linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb0ba"/><stop offset="1" stop-color="#ff6b7d"/></linearGradient></defs>`;
   for (let v = 0; v <= top; v += step) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
   values.forEach((v, i) => {
     const x = L + i * bw + gap / 2, w = Math.max(bw - gap, 1), h = (H - T - B) * v / top, isNow = tips && tips[i] && tips[i].startsWith(curKey);
-    if (v) g += `<path d="M${x},${y(0)}V${y(v) + Math.min(3, h)}Q${x},${y(v)} ${x + Math.min(3, w / 2)},${y(v)}H${x + w - Math.min(3, w / 2)}Q${x + w},${y(v)} ${x + w},${y(v) + Math.min(3, h)}V${y(0)}Z" fill="${isNow ? 'var(--bar-hi)' : 'var(--bar)'}"/>`;
+    if (v) g += `<path d="M${x},${y(0)}V${y(v) + Math.min(3, h)}Q${x},${y(v)} ${x + Math.min(3, w / 2)},${y(v)}H${x + w - Math.min(3, w / 2)}Q${x + w},${y(v)} ${x + w},${y(v) + Math.min(3, h)}V${y(0)}Z" fill="url(#${isNow ? 'bg2' : 'bg1'})"/>`;
     if (v && n <= 24) g += `<text class="val" x="${x + w / 2}" y="${y(v) - 6}" text-anchor="middle">${v}</text>`;
     if (i % every === 0) g += `<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${labels[i]}</text>`;
     g += `<rect x="${L + i * bw}" y="${T}" width="${bw}" height="${H - T - B}" fill="transparent" data-tip="${esc(tips ? tips[i] : labels[i] + ': ' + v)}"/>`;
   });
+  const nz = values.filter(v => v > 0), avg = nz.length ? sum(nz, v => v) / nz.length : 0;
+  if (avg && n > 2) g += `<line class="avg" x1="${L}" x2="${W - R}" y1="${y(avg)}" y2="${y(avg)}"/><text class="avgt" x="${W - R}" y="${y(avg) - 6}" text-anchor="end">avg ${avg.toFixed(1)}/month</text>`;
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`; bindTips(el);
 }
 function monthSeries(ms) {
@@ -438,6 +447,7 @@ function renderHome() {
         <p class="lbl">Saved with A-List${CS.period === 'all' ? ', all time' : ' in ' + CS.period}</p>
         <div class="big" data-tip="Ticket value and waived fees on your A-List tickets, minus membership">${usd(savings)}${feeOk ? '' : '<sup>*</sup>'}</div>
         <p class="sub">${usd(covered)} covered on ${plural(al.length, 'A-List movie')}, minus ${usd(fees.total)} in membership${feeOk && covered ? `. You kept ${pct}%.` : '.'}</p>
+        ${feeOk && fees.total > 0 && covered ? `<div class="payback" data-tip="Ticket value and waived fees ÷ membership paid"><b>${(covered / fees.total).toFixed(1)}×</b><span>A-List paid for itself</span><div class="track"><div class="fill" style="width:${Math.min(100, pct)}%"></div></div></div>` : ''}
         ${feeOk ? '' : `<p class="note warn">* ${fees.set ? `Membership is only entered from ${MONTHS[+fees.from.slice(5) - 1]} ${fees.from.slice(0, 4)}, so earlier months aren't subtracted. ` : ''}<a href="#" id="setFee">Add your price in Settings</a></p>`}
       </div>
       <div class="sum-kv">${kv.map(([k, v, sm]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div>${sm ? `<div class="s">${sm}</div>` : ''}</div>`).join('')}</div>
@@ -450,7 +460,7 @@ function renderHome() {
     </section>
       <section class="panel w5">${panelHead('Money spent')}
         <div class="stack">${parts.filter(p => p[1] > 0).map(p => `<i data-tip="${esc(p[0])}: ${usd(p[1])}" style="flex:${p[1]};background:${p[2]}"></i>`).join('')}</div>
-        <div class="lgd">${parts.map(p => `<div class="r"><i class="sw" style="background:${p[2]}"></i><span class="nm">${p[0]}</span><span class="n">${p[0] === 'A-List membership' && !fees.set ? '—' : usd(p[1])}</span></div>`).join('')}
+        <div class="lgd">${parts.map(p => `<div class="r"><i class="sw" style="background:${p[2]}"></i><span class="nm">${p[0]}</span><span class="n">${p[0] === 'A-List membership' && !fees.set ? '—' : usd(p[1])}</span><span class="p">${ptotal ? Math.round(p[1] / ptotal * 100) + '%' : ''}</span></div>`).join('')}
         <div class="r"><span class="nm" style="color:var(--text);font-weight:700">Total</span><span class="n">${usd(ptotal)}</span></div></div></section>
       <section class="panel w12">${panelHead('Movies per month', 'when')}<div class="line" id="homeLine"></div></section>
       <section class="panel w6">${panelHead('Formats', 'what')}${fmt.length ? stackHTML(fmt, k => FMT_COLOR[k] || 'var(--f-other)', fmtShort) : '<div class="empty">No movies in this period</div>'}</section>
@@ -461,12 +471,19 @@ function renderHome() {
     ${!withRt && ms.length ? `<p class="note" style="margin:8px 2px 0">Add a free TMDB key in <a href="#" class="toSettings">Settings</a> to see hours watched, posters and genres.</p>` : ''}`;
   $('homeYears').innerHTML = `${[...years()].reverse().map(y => `<button role="tab" data-year="${y}" aria-selected="${CS.period === y}" class="${y === thisYear ? 'now' : ''}">${y}${y === thisYear ? '<i>This year</i>' : ''}</button>`).join('')}<button role="tab" data-year="all" aria-selected="${CS.period === 'all'}">All time</button>`;
   bindCommon($('home'));
-  $('homeYears').querySelectorAll('[data-year]').forEach(b => b.onclick = () => { CS.period = b.dataset.year === 'all' ? 'all' : +b.dataset.year; render(); });
+  $('homeYears').querySelectorAll('[data-year]').forEach(b => b.onclick = () => { CS.period = b.dataset.year === 'all' ? 'all' : +b.dataset.year; render(); countUp(); });
   const sf = $('setFee'); if (sf) sf.onclick = e => { e.preventDefault(); openSettings(); };
   $('home').querySelectorAll('.toSettings').forEach(a => a.onclick = e => { e.preventDefault(); openSettings(); });
   drawBars($('homeLine'), ser.labels, ser.values, ser.keys.map((k, i) => `${k}: ${plural(ser.values[i], 'movie')}`));
 }
 
+function countUp() {
+  const el = document.querySelector('.sum-main .big'); if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const txt = el.firstChild && el.firstChild.nodeType === 3 ? el.firstChild : null; if (!txt) return;
+  const target = Math.abs(parseFloat(txt.textContent.replace(/[^\d.-]/g, '')) || 0), neg = /^-/.test(txt.textContent), t0 = performance.now();
+  const step = t => { const k = Math.min(1, (t - t0) / 450), e = 1 - Math.pow(1 - k, 3); txt.textContent = usd((neg ? -1 : 1) * target * e); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
 /* ---------------- DETAIL PAGES ---------------- */
 function openDetail(kind) { CS.detail = kind; showView('detail'); window.scrollTo(0, 0); }
 function renderDetail() {
@@ -777,7 +794,7 @@ function render() {
   else if (CS.tab === 'detail') renderDetail();
   else if (CS.tab === 'movies') renderMovies();
   else renderScreens();
-  $('foot').innerHTML = (CS.base.demo ? 'Demo data — open Settings to connect Gmail or import your history.<br>' : '') + (CS.user.tmdbKey ? 'Movie data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.<br>' : '') + 'Cinesavings is not affiliated with AMC Theatres.';
+  $('foot').innerHTML = (CS.base.demo ? 'Demo data — open Settings to connect Gmail or import your history.<br>' : '') + (CS.user.tmdbKey ? 'Movie data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.<br>' : '') + 'Cinesavings is not affiliated with AMC Theatres or Marcus Theatres.<span class="brand-credit">Product of M7 FOUNDRY</span>';
 }
 function refresh() { buildMovies(); render(); }
 CS.refresh = refresh;

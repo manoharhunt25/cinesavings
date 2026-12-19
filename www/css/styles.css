@@ -349,3 +349,30 @@ nav.tabs .brand{display:none}
 }
 @media(min-width:1700px){.wrap{max-width:1480px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ---------- polish pass: projector light, film strip, depth ---------- */
+body::before{content:"";position:fixed;inset:-20vh -10vw auto -10vw;height:70vh;pointer-events:none;z-index:-1;
+  background:radial-gradient(60% 55% at 32% 0%,#e8344c1f 0%,#e8344c0a 38%,#0000 70%),radial-gradient(40% 40% at 80% 0%,#f6c76b0d 0%,#0000 70%)}
+.panel,.summary{box-shadow:inset 0 1px 0 #ffffff0a,0 12px 32px -18px #000}
+.sum-main .big{background:linear-gradient(180deg,#ff7d8c 0%,#e8344c 85%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sum-main .big sup{-webkit-text-fill-color:var(--muted)}
+.payback{display:flex;align-items:center;gap:10px;margin:14px 0 2px;font-size:13.5px;color:var(--text-2)}
+.payback .track{flex:1;height:6px;border-radius:3px;background:#ffffff12;overflow:hidden;max-width:260px}
+.payback .fill{height:100%;border-radius:3px;background:linear-gradient(90deg,#e8344c,#ff8a98)}
+.payback b{font-family:var(--display);font-weight:800;font-size:20px;color:var(--text);letter-spacing:.01em}
+/* film strip */
+.panel.mw .reel{position:relative;background:#0a0a0b;border-radius:10px;padding:22px 14px;gap:12px;
+  box-shadow:inset 0 0 0 1px #1c1c1f}
+.panel.mw .reel::before,.panel.mw .reel::after{content:"";position:absolute;left:8px;right:8px;height:10px;pointer-events:none;
+  background:repeating-linear-gradient(90deg,#0000 0 6px,#2a2a2e 6px 16px,#0000 16px 22px);border-radius:2px;opacity:.9}
+.panel.mw .reel::before{top:6px}.panel.mw .reel::after{bottom:6px}
+.reel .poster{box-shadow:0 0 0 1px #ffffff12,0 10px 22px -12px #000}
+.reel .it:first-child .poster{box-shadow:0 0 0 2px var(--accent),0 10px 22px -12px #000}
+.reel .t{color:var(--text)}
+@media(max-width:599px){.panel.mw .reel{margin:0;padding:22px 12px}}
+/* bars */
+.line .avg{stroke:#ffffff55;stroke-width:1;stroke-dasharray:4 4}
+.line .avgt{fill:var(--text-2);font-size:11.5px}
+.lgd .p{width:42px}
+.foot .brand-credit{display:block;margin-top:6px;font-family:var(--display);font-weight:800;letter-spacing:.04em;font-size:13px;color:var(--text-2)}
+@media(prefers-reduced-motion:reduce){.reel .it{transition:none}}
