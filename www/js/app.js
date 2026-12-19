@@ -11,13 +11,17 @@ const sum = (a, f) => a.reduce((t, x) => t + (f(x) || 0), 0);
 const usd = n => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const usd0 = n => (n < 0 ? '-' : '') + '$' + Math.round(Math.abs(n)).toLocaleString('en-US');
 const pad = n => String(n).padStart(2, '0');
+const audKey = (t, a) => t + '|' + a;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const SLOTS = ['Morning', 'Afternoon', 'Evening', 'Night'];
 const slotOf = h => h < 12 ? 0 : h < 17 ? 1 : h < 21 ? 2 : 3;
 const FORMATS = ['Standard', 'IMAX', 'Dolby Cinema', 'Premium (PLF)', 'Other'];
 const EXTRAS = ['3D', 'HFR', 'Laser', '70mm', 'D-BOX', '4DX', 'ScreenX', 'Dine-In'];
-const FMT_COLOR = { 'Standard': 'var(--red)', 'Dolby Cinema': 'var(--blue)', 'IMAX': 'var(--sky)', 'Premium (PLF)': 'var(--teal)', 'Other': 'var(--violet)' };
+const FMT_COLOR = { 'Standard': 'var(--f-std)', 'IMAX': 'var(--f-imax)', 'Dolby Cinema': 'var(--f-dolby)', 'Premium (PLF)': 'var(--f-plf)', 'Other': 'var(--f-other)' };
+const fmtShort = f => f === 'Dolby Cinema' ? 'Dolby' : f === 'Premium (PLF)' ? 'PLF' : f;
+const KNOWN_AUDS = (window.CS_CONFIG && window.CS_CONFIG.premiumAuditoriums) || {};
+const FMT_SOURCE = { you: 'You set this', screen: 'Set on the Screens tab for this auditorium', learned: 'Learned from a format you set for this auditorium', auditorium: 'Known premium auditorium', title: 'From the ticket title', price: 'Guessed from the ticket price', default: 'Standard, no premium screen matched' };
 const ICON = {
   ticket: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M3 8a2 2 0 0 0 0 4v4h18v-4a2 2 0 0 1 0-4V4H3z" transform="translate(0 2)"/></svg>',
   card: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>',
@@ -149,11 +153,34 @@ function buildMovies() {
     .filter(r => { const k = r.order + '|' + r.title + '|' + r.showtime; if (seen.has(k)) return false; seen.add(k); return true; });
   const now = new Date();
   CS.movies = rows.map(emailMovie).concat(CS.user.manual.map(manualMovie)).map(m => {
-    const e = CS.user.edits[m.id]; if (e) { Object.assign(m, e); if (e.format) m.formatSource = 'you'; }
+    m.autoFormat = m.format;
+    const e = CS.user.edits[m.id]; if (e) { const f = e.format; Object.assign(m, e); delete m.format; m.format = m.autoFormat; if (f) m.userFormat = f; }
+    if (m.source === 'manual') m.userFormat = m.format;
     m.date = new Date(m.showtime); m.status = m.date > now ? 'upcoming' : 'watched';
     return m;
   }).filter(m => !m.hidden && !isNaN(m.date)).sort((a, b) => b.date - a.date);
+  resolveFormats(CS.movies);
   window.CS_STD = CS.base.std || {};
+}
+/* Format: emails never name it. Order of trust: your edit on this movie, the title (e.g. "IMAX"),
+   a format you set for the auditorium on the Screens tab, a format you corrected on another movie in the
+   same auditorium (learned), the built-in premium-auditorium list, then the parser's price guess. */
+function resolveFormats(list) {
+  const learned = {};
+  list.slice().sort((a, b) => a.date - b.date).forEach(m => {
+    if (m.userFormat && m.auditorium && m.source !== 'manual' && m.userFormat !== m.autoFormat) learned[audKey(m.theatre, m.auditorium)] = m.userFormat;
+  });
+  CS.learnedAuds = learned;
+  list.forEach(m => {
+    if (m.userFormat) { m.format = m.userFormat; m.formatSource = 'you'; return; }
+    if (m.formatSource === 'title') return;
+    if (!m.auditorium) return;
+    const k = audKey(m.theatre, m.auditorium), set = (CS.user.auds[k] || {}).format;
+    if (set) { m.format = set; m.formatSource = 'screen'; }
+    else if (learned[k]) { m.format = learned[k]; m.formatSource = 'learned'; }
+    else if (KNOWN_AUDS[k]) { m.format = KNOWN_AUDS[k]; m.formatSource = 'auditorium'; }
+    else if (m.formatSource === 'auditorium') { m.format = 'Standard'; m.formatSource = 'default'; } // dropped from the list
+  });
 }
 const years = () => [...new Set(CS.movies.filter(m => m.mine).map(m => m.date.getFullYear()))].sort();
 const inPeriod = m => CS.period === 'all' || m.date.getFullYear() === CS.period;
@@ -209,12 +236,12 @@ function vbars(entries, asPct, colorFn) {
   if (!entries.length) return '<div class="empty">No movies in this period</div>';
   const tot = sum(entries, e => e[1]), mx = Math.max(...entries.map(e => e[1]));
   return `<div class="vbars">${entries.map(([k, v]) => `<div class="vbar" data-tip="<b>${esc(k)}</b><br>${v} movies · ${Math.round(v / tot * 100)}%">
-    <div class="b" style="height:${Math.max(v / mx * 100, 8)}%;background:${colorFn(k)}">${asPct ? Math.round(v / tot * 100) + '%' : v}</div><div class="l">${esc(k === 'Dolby Cinema' ? 'Dolby' : k === 'Premium (PLF)' ? 'PLF' : k)}</div></div>`).join('')}</div>`;
+    <div class="b" style="height:${Math.max(v / mx * 100, 8)}%;background:${colorFn(k)}">${asPct ? Math.round(v / tot * 100) + '%' : v}</div><div class="l">${esc(fmtShort(k))}</div></div>`).join('')}</div>`;
 }
 function hbars(entries, fmt) {
   if (!entries.length) return '<div class="empty">Nothing here yet</div>';
   const mx = Math.max(...entries.map(e => e[1]));
-  return `<div class="hbars">${entries.map(([k, v]) => `<div class="row"><div class="nm">${esc(k)}</div><div class="ln"><div class="bar" style="width:${Math.max(v / mx * 88, 3)}%"></div><span class="n">${fmt ? fmt(v) : v}</span></div></div>`).join('')}</div>`;
+  return `<div class="hbars">${entries.map(([k, v]) => `<div class="row"><div class="nm" title="${esc(k)}">${esc(k)}</div><span class="n">${fmt ? fmt(v) : v}</span><div class="ln"><div class="bar" style="width:${Math.max(v / mx * 100, 2)}%"></div></div></div>`).join('')}</div>`;
 }
 function monotonePath(pts) { // Fritsch–Carlson monotone cubic, no overshoot below the baseline
   const n = pts.length; if (n < 2) return '';
@@ -233,8 +260,8 @@ function drawLine(el, labels, values, tips) {
   const pts = values.map((v, i) => [x(i), y(v)]);
   const line = monotonePath(pts), area = line ? line + ` L${x(n - 1)},${H - B} L${x(0)},${H - B} Z` : '';
   const every = Math.ceil(n / Math.floor(W / 44));
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}"><path d="${area}" fill="#ef4b3f" fill-opacity=".28"/><path d="${line}" fill="none" stroke="var(--red)" stroke-width="2.5"/>
-    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="var(--red)"/>${values[i] && (n <= 14 || i === values.indexOf(mx) || i === n - 1) ? `<text class="val" x="${p[0]}" y="${p[1] - 12}" text-anchor="middle">${values[i]}</text>` : ''}
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${[0, .5, 1].map(f => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(mx * f)}" y2="${y(mx * f)}"/>`).join('')}<path d="${area}" fill="#e8344c" fill-opacity=".18"/><path d="${line}" fill="none" stroke="var(--velvet-hi)" stroke-width="2"/>
+    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${n > 30 ? 0 : 4}" fill="var(--velvet-hi)" stroke="var(--panel)" stroke-width="2"/>${values[i] && (n <= 14 || i === values.indexOf(mx) || i === n - 1) ? `<text class="val" x="${p[0]}" y="${p[1] - 12}" text-anchor="middle">${values[i]}</text>` : ''}
     ${i % every === 0 ? `<text x="${p[0]}" y="${H - 8}" text-anchor="middle">${labels[i]}</text>` : ''}<rect x="${p[0] - (W / n) / 2}" y="0" width="${W / n}" height="${H}" fill="transparent" data-tip="${esc(tips ? tips[i] : labels[i] + ': ' + values[i])}"/>`).join('')}</svg>`;
   bindTips(el);
 }
@@ -252,7 +279,7 @@ function monthSeries(ms) {
 function heatmap(ms) {
   const g = SLOTS.map(() => Array(7).fill(0)); ms.forEach(m => g[slotOf(m.date.getHours())][m.date.getDay()]++);
   const mx = Math.max(1, ...g.flat());
-  return `<div class="heat">${SLOTS.map((s, i) => `<div class="rl">${s}</div><div class="cells">${g[i].map((v, d) => `<div class="c" data-tip="${DOW[d]} ${s.toLowerCase()}: ${v}" style="background:rgba(239,75,63,${v ? .2 + .7 * v / mx : .08})">${v || ''}</div>`).join('')}</div>`).join('')}
+  return `<div class="heat">${SLOTS.map((s, i) => `<div class="rl">${s}</div><div class="cells">${g[i].map((v, d) => `<div class="c" data-tip="${DOW[d]} ${s.toLowerCase()}: ${v}" style="background:rgba(232,52,76,${v ? .18 + .72 * v / mx : .06})">${v || ''}</div>`).join('')}</div>`).join('')}
     <div class="days">${DOW.map(d => `<span>${d.slice(0, 3)}</span>`).join('')}</div></div>`;
 }
 
@@ -285,6 +312,32 @@ function bindCommon(root) {
 }
 
 /* ---------------- HOME ---------------- */
+const plural = (n, w, ws) => `${n} ${n === 1 ? w : (ws || w + 's')}`;
+const shortDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+function insights(ms, al) {
+  const asc = ms.slice().sort((a, b) => a.date - b.date);
+  const byTitle = new Map(); ms.forEach(m => { const k = normTitle(m.title); if (!byTitle.has(k)) byTitle.set(k, []); byTitle.get(k).push(m); });
+  const rewatch = [...byTitle.values()].filter(v => v.length > 1).sort((a, b) => b.length - a.length || b[0].date - a[0].date);
+  const months = countBy(ms, m => m.date.getFullYear() * 12 + m.date.getMonth());
+  const best = al.reduce((x, m) => (m.alistValue + m.feeWaived) > (x ? x.alistValue + x.feeWaived : -1) ? m : x, null);
+  const seats = countBy(ms, m => (m.seats || '').split(',')[0].trim());
+  const auds = countBy(ms.filter(m => m.auditorium), m => audKey(m.theatre, m.auditorium));
+  const gap = asc.length > 1 ? (asc[asc.length - 1].date - asc[0].date) / 864e5 / (asc.length - 1) : 0;
+  return { asc, rewatch, unique: byTitle.size, langs: countBy(ms, m => m.language || 'English'), theaters: countBy(ms, m => m.theatre),
+    busiest: months[0] ? { label: `${MONTHS[months[0][0] % 12]} ${Math.floor(months[0][0] / 12)}`, n: months[0][1] } : null,
+    best, seat: seats[0], aud: auds[0], gap, premium: ms.filter(m => m.format !== 'Standard').length, hb: habits(ms) };
+}
+function stackHTML(entries, colorFn, labelFn, tipUnit) {
+  const tot = sum(entries, e => e[1]) || 1;
+  return `<div class="stack">${entries.map(([k, v]) => `<i style="flex:${v};background:${colorFn(k)}" data-tip="<b>${esc(labelFn ? labelFn(k) : k)}</b><br>${v} ${tipUnit || 'movies'} · ${Math.round(v / tot * 100)}%"></i>`).join('')}</div>
+    <div class="lgd">${entries.map(([k, v]) => `<div class="r"><i class="sw" style="background:${colorFn(k)}"></i><span class="nm">${esc(labelFn ? labelFn(k) : k)}</span><span class="n">${v}</span><span class="p">${Math.round(v / tot * 100)}%</span></div>`).join('')}</div>`;
+}
+function dowHTML(ms) {
+  const c = Array(7).fill(0); ms.forEach(m => c[m.date.getDay()]++);
+  const order = [5, 6, 0, 1, 2, 3, 4], mx = Math.max(1, ...c), top = c.indexOf(Math.max(...c)); // A-List week order: Fri → Thu
+  return `<div class="dow">${order.map(d => `<div class="d${c[d] && d === top ? ' top' : ''}" data-tip="${DOW[d]}: ${plural(c[d], 'movie')}"><span class="n">${c[d] || ''}</span><div class="b" style="height:${c[d] / mx * 100}%"></div><span class="l">${DOW[d].slice(0, 3)}</span></div>`).join('')}</div>`;
+}
+function panelHead(title, go) { return `<div class="ph"><h3>${title}</h3>${go ? `<button class="go" data-go="${go}">More ${ICON.chev}</button>` : ''}</div>`; }
 function renderHome() {
   const ms = shown(), al = alistWatched(), fees = feeTotal();
   const covered = sum(al, m => m.alistValue + m.feeWaived), savings = covered - fees.total, feeOk = fees.set && !fees.incomplete;
@@ -294,51 +347,79 @@ function renderHome() {
   const mins = sum(ms, runtime), withRt = ms.filter(m => runtime(m)).length;
   const spent = fees.total + sum(ms, m => m.myPaid + (m.concessions || 0));
   const hrs = mins / 60;
-  const C = 2 * Math.PI * 54;
-  const fmt = countBy(ms, m => m.format), th = countBy(ms, m => m.theatre).slice(0, 4), ser = monthSeries(ms);
+  const I = insights(ms, al);
+  const fmt = countBy(ms, m => m.format), ser = monthSeries(ms);
   const friends = CS.movies.filter(m => m.status === 'watched' && inPeriod(m) && m.friendPaid > 0);
   const other = (CS.base.other || []).concat(CS.extra.other || []).filter(o => CS.period === 'all' || String(o.date || '').endsWith(CS.period));
   const conc = sum(CS.movies.filter(m => m.status === 'watched' && inPeriod(m)), m => m.concessions || 0) + sum(other, o => o.paid);
-  const parts = [['A-List membership', fees.total, 'var(--red)'], ['Tickets you paid for', sum(ms.filter(m => m.access !== 'alist'), m => m.myPaid), 'var(--amber)'],
-    ['Tickets for friends', sum(friends, m => m.friendPaid), 'var(--violet)'], ['Concessions & food', conc, 'var(--teal)']];
+  const parts = [['A-List membership', fees.total, 'var(--velvet-hi)'], ['Tickets you paid for', sum(ms.filter(m => m.access !== 'alist'), m => m.myPaid), 'var(--f-plf)'],
+    ['Tickets for friends', sum(friends, m => m.friendPaid), 'var(--f-other)'], ['Concessions and food', conc, 'var(--f-dolby)']];
   const ptotal = sum(parts, p => p[1]);
+  const pIdx = periodList().indexOf(CS.period);
+  const keep = Math.max(savings, 0), memb = Math.min(fees.total, covered);
+  const nonEng = ms.filter(m => (m.language || 'English') !== 'English').length;
+  const hl = [
+    ['Unique titles', `${I.unique}`, ms.length > I.unique ? plural(ms.length - I.unique, 'rewatch', 'rewatches') : ''],
+    ['Favorite theater', I.theaters[0] ? esc(I.theaters[0][0].replace(/^AMC /, '')) : '—', I.theaters[0] ? plural(I.theaters[0][1], 'visit') : ''],
+    ['Busiest month', I.busiest ? I.busiest.label : '—', I.busiest ? plural(I.busiest.n, 'movie') : ''],
+    ['Longest weekly streak', I.hb.weeklyStreak ? plural(I.hb.weeklyStreak, 'week') : '—', 'A movie every A-List week'],
+    ['Biggest single saving', I.best ? usd(I.best.alistValue + I.best.feeWaived) : '—', I.best ? esc(cleanTitle(I.best.title)) : ''],
+    ['Premium screens', ms.length ? `${Math.round(I.premium / ms.length * 100)}%` : '—', ms.length ? `${I.premium} in IMAX, Dolby or PLF` : ''],
+    ['Go-to day and time', I.hb.favDay !== '—' ? `${I.hb.favDay}` : '—', I.hb.favSlot !== '—' ? `${I.hb.favSlot} shows` : ''],
+    ['Favorite seat', I.seat ? esc(I.seat[0]) : '—', I.seat ? plural(I.seat[1], 'time') : ''],
+    ['Watched in another language', ms.length ? `${nonEng}` : '—', I.langs.length > 1 ? plural(I.langs.length, 'language') : 'All in English'],
+    ['Movie every', I.gap ? `${I.gap < 1.5 ? I.gap.toFixed(1) : Math.round(I.gap)} days` : '—', 'On average'],
+    ['First movie', I.asc[0] ? esc(cleanTitle(I.asc[0].title)) : '—', I.asc[0] ? shortDate(I.asc[0].date) : ''],
+    ['Latest movie', I.asc.length ? esc(cleanTitle(I.asc[I.asc.length - 1].title)) : '—', I.asc.length ? shortDate(I.asc[I.asc.length - 1].date) : '']
+  ];
   $('home').innerHTML = `
-    <div class="home-top"><div class="hero">
-      <div class="left">
-        <div class="period"><button class="step-btn" data-step="-1" aria-label="Previous period" ${periodList().indexOf(CS.period) <= 0 ? 'disabled' : ''}>${ICON.chevL}</button>${periodLabel()}<button class="step-btn" data-step="1" aria-label="Next period" ${CS.period === 'all' ? 'disabled' : ''}>${ICON.chev}</button></div>
-        <div class="k">A-List Savings So Far</div>
-        <div class="big">${usd(savings)}${feeOk ? '' : '<span style="font-size:.45em;vertical-align:super"> *</span>'}</div>
-        <span class="chip" data-tip="Weeks you used every A-List reservation: 3 a week until Jul 2026, 4 a week after">${ICON.cal.replace('<svg', '<svg width="16" height="16"')} Maxed-Out Weeks: ${maxWeeks}</span>
+    <div class="ticket">
+      <div class="main">
+        <div class="period"><button class="step-btn" data-step="-1" aria-label="Previous period" ${pIdx <= 0 ? 'disabled' : ''}>${ICON.chevL}</button><b>${periodLabel()}</b><button class="step-btn" data-step="1" aria-label="Next period" ${CS.period === 'all' ? 'disabled' : ''}>${ICON.chev}</button></div>
+        <p class="lbl">A-List savings</p>
+        <div class="big" data-tip="Ticket value and waived fees on your A-List tickets, minus membership">${usd0(savings)}${feeOk ? '' : '<sup>*</sup>'}</div>
+        <div class="sub">${usd(covered)} in tickets and fees covered, ${usd(fees.total)} in membership</div>
+        <div class="vc"><div class="bar">${covered ? `<i style="flex:${memb};background:#00000066" data-tip="Membership: ${usd(fees.total)}"></i><i style="flex:${keep};background:#fff" data-tip="You kept: ${usd(keep)}"></i>` : ''}</div>
+          <div class="legend"><span><i style="background:#00000066;outline:1px solid #ffffff55"></i>Membership</span><span><i style="background:#fff"></i>What you kept${feeOk && covered ? `, ${pct}%` : ''}</span></div></div>
       </div>
-      <div class="ring" data-tip="Savings ÷ (ticket value + fees waived)"><svg viewBox="0 0 132 132"><circle cx="66" cy="66" r="54" fill="none" stroke="#ffffff22" stroke-width="12"/>
-        <circle cx="66" cy="66" r="54" fill="none" stroke="#ff7a6e" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct / 100)}"/></svg>
-        <div class="c"><div><small>SAVINGS</small><b>${feeOk ? pct + '%' : '—'}</b></div></div></div>
+      <div class="stub">
+        <div><div class="k">A-List movies</div><div class="v">${al.length}</div></div>
+        <div data-tip="Weeks you used every A-List reservation: 3 a week until Jul 2026, 4 a week after"><div class="k">Maxed-out weeks</div><div class="v">${maxWeeks}</div></div>
+        <div><div class="k">Saved per movie</div><div class="v">${al.length && feeOk ? usd(savings / al.length) : '—'}</div></div>
+      </div>
     </div>
-    <div class="tiles">
-      ${tileHTML('ticket', 'Ticket Value', usd(ticketValue))}
-      ${tileHTML('card', 'Subscription Fees', feeOk ? usd(fees.total) : (fees.total ? usd(fees.total) + ' *' : '—'))}
-      ${tileHTML('film', 'Movies Watched', ms.length)}
-      ${tileHTML('clock', 'Hours Watched', withRt ? `${Math.floor(mins / 60)} h ${Math.round(mins % 60)} m` : '—')}
-      ${tileHTML('dollar', 'Cost Per Movie', ms.length && feeOk ? usd(spent / ms.length) : '—')}
-      ${tileHTML('glass', 'Cost Per Hour', hrs && feeOk ? usd(spent / hrs) : '—')}
-    </div></div>
-    ${feeOk ? '' : `<p class="note" style="margin:10px 4px 0;color:#ffb3ab">${fees.set ? `Your saved A-List price starts ${MONTHS[+fees.from.slice(5) - 1]} ${fees.from.slice(0, 4)}, so membership before then isn't subtracted yet. ` : ''}Add your monthly price in <a href="#" id="setFee" style="color:var(--red)">Settings</a>.</p>`}
-    ${withRt && withRt < ms.length ? `<p class="note" style="margin:8px 4px 0">Hours use runtimes for ${withRt} of ${ms.length} movies.</p>` : (!withRt && ms.length ? `<p class="note" style="margin:8px 4px 0">Hours Watched and Cost Per Hour need movie runtimes — add a free TMDB key in Settings.</p>` : '')}
-    <div class="home-grid"><div class="blk">${secHead('What I Watch', 'what', segHTML('fmt'))}
-    <div class="card">${vbars(fmt, CS.pct.fmt, k => FMT_COLOR[k] || 'var(--violet)')}</div></div>
-    <div class="blk">${secHead('Where I Watch', 'where')}
-    <div class="card">${hbars(th)}</div></div>
-    <div class="blk">${secHead('When I Watch', 'when')}
-    <div class="card line" id="homeLine"></div></div>
-    <div class="blk">${secHead('Money Spent')}
-    <div class="card">
-      <div style="display:flex;height:16px;border-radius:6px;overflow:hidden;gap:2px;margin:4px 0 14px">${parts.filter(p => p[1] > 0).map(p => `<div data-tip="${esc(p[0])}: ${usd(p[1])}" style="flex:${p[1]};background:${p[2]}"></div>`).join('') || '<div style="flex:1;background:var(--card-2)"></div>'}</div>
-      ${parts.map(p => `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)"><i style="width:10px;height:10px;border-radius:3px;background:${p[2]}"></i><span style="flex:1;color:var(--text-2)">${p[0]}</span><b style="font-variant-numeric:tabular-nums">${p[0] === 'A-List membership' && !fees.set ? '—' : usd(p[1])}</b></div>`).join('')}
-      <div style="display:flex;padding:10px 0 0"><span style="flex:1;font-weight:700">Total spent</span><b>${usd(ptotal)}</b></div>
-    </div></div></div>`;
+    ${feeOk ? '' : `<p class="note warn" style="margin:10px 2px 0">* ${fees.set ? `Your saved A-List price starts ${MONTHS[+fees.from.slice(5) - 1]} ${fees.from.slice(0, 4)}, so membership before then isn't subtracted yet. ` : ''}Add your monthly price in <a href="#" id="setFee">Settings</a>.</p>`}
+    <div class="strip">
+      <div class="s"><div class="k">Movies watched</div><div class="v">${ms.length}</div></div>
+      <div class="s"><div class="k">Ticket value</div><div class="v">${usd0(ticketValue)}</div></div>
+      <div class="s"><div class="k">Membership paid</div><div class="v">${fees.set ? usd0(fees.total) + (feeOk ? '' : '*') : '—'}</div></div>
+      <div class="s"><div class="k">Hours watched</div><div class="v">${withRt ? `${Math.floor(mins / 60)}<small>h</small> ${Math.round(mins % 60)}<small>m</small>` : '—'}</div></div>
+      <div class="s"><div class="k">Cost per movie</div><div class="v">${ms.length && feeOk ? usd(spent / ms.length) : '—'}</div></div>
+      <div class="s"><div class="k">Cost per hour</div><div class="v">${hrs && feeOk ? usd(spent / hrs) : '—'}</div></div>
+    </div>
+    ${withRt && withRt < ms.length ? `<p class="note" style="margin:8px 2px 0">Hours use runtimes for ${withRt} of ${ms.length} movies.</p>` : (!withRt && ms.length ? `<p class="note" style="margin:8px 2px 0">Hours watched and cost per hour need movie runtimes. Add a free TMDB key in <a href="#" class="toSettings">Settings</a>.</p>` : '')}
+    <div class="board">
+      <section class="panel w7">${panelHead('Highlights')}<div class="hl">${hl.map(([k, v, sm]) => `<div class="r"><span class="k">${k}</span><span class="v">${v}${sm ? `<small>${sm}</small>` : ''}</span></div>`).join('')}</div></section>
+      <section class="panel w5">${panelHead('Most watched')}
+        ${I.rewatch.length ? `<div class="reel">${I.rewatch.slice(0, 5).map(v => `<div class="it" data-movie="${esc(v[0].id)}">${poster(v[0]).replace('</div>', `<span class="x">${v.length}×</span></div>`)}<div class="t">${esc(cleanTitle(v[0].title))}</div><div class="c">Last ${shortDate(v[0].date)}</div></div>`).join('')}</div>`
+          : `<div class="empty">No rewatches${CS.period === 'all' ? '' : ' in ' + CS.period} yet.</div>`}
+        ${I.rewatch.length > 5 ? `<div class="lgd more-rw">${I.rewatch.slice(5, 11).map(v => `<div class="r" data-movie="${esc(v[0].id)}" style="cursor:pointer"><span class="nm">${esc(cleanTitle(v[0].title))}</span><span class="n">${v.length}×</span></div>`).join('')}</div>
+          <p class="note" style="margin-top:8px">${plural(I.rewatch.length, 'movie')} seen more than once.</p>` : ''}
+      </section>
+      <section class="panel w6">${panelHead('Formats', 'what')}${fmt.length ? stackHTML(fmt, k => FMT_COLOR[k] || 'var(--f-other)', fmtShort) : '<div class="empty">No movies in this period</div>'}</section>
+      <section class="panel w6">${panelHead('Languages', 'what')}${I.langs.length ? hbars(I.langs.slice(0, 6), v => `${v} <span class="muted" style="font-weight:400">${Math.round(v / ms.length * 100)}%</span>`) : '<div class="empty">No movies in this period</div>'}</section>
+      <section class="panel w8">${panelHead('Movies per month', 'when')}<div class="line" id="homeLine"></div></section>
+      <section class="panel w4">${panelHead('By day of the week', 'when')}${dowHTML(ms)}<p class="note" style="margin-top:10px">In A-List week order, Friday to Thursday.</p></section>
+      <section class="panel w6">${panelHead('Where I watch', 'where')}${hbars(I.theaters.slice(0, 6).map(([k, v]) => [k.replace(/^AMC /, ''), v]))}</section>
+      <section class="panel w6">${panelHead('Money spent')}
+        <div class="stack">${parts.filter(p => p[1] > 0).map(p => `<i data-tip="${esc(p[0])}: ${usd(p[1])}" style="flex:${p[1]};background:${p[2]}"></i>`).join('')}</div>
+        <div class="lgd">${parts.map(p => `<div class="r"><i class="sw" style="background:${p[2]}"></i><span class="nm">${p[0]}</span><span class="n">${p[0] === 'A-List membership' && !fees.set ? '—' : usd(p[1])}</span></div>`).join('')}
+        <div class="r"><span class="nm" style="color:var(--text);font-weight:700">Total spent</span><span class="n">${usd(ptotal)}</span></div></div></section>
+    </div>`;
   bindCommon($('home'));
   const sf = $('setFee'); if (sf) sf.onclick = e => { e.preventDefault(); openSettings(); };
-  drawLine($('homeLine'), ser.labels, ser.values, ser.keys.map((k, i) => `${k}: ${ser.values[i]} movies`));
+  $('home').querySelectorAll('.toSettings').forEach(a => a.onclick = e => { e.preventDefault(); openSettings(); });
+  drawLine($('homeLine'), ser.labels, ser.values, ser.keys.map((k, i) => `${k}: ${plural(ser.values[i], 'movie')}`));
 }
 
 /* ---------------- DETAIL PAGES ---------------- */
@@ -349,14 +430,16 @@ function renderDetail() {
   let h = stepperHTML();
   if (k === 'what') {
     const fmt = countBy(ms, m => m.format), genres = countBy(ms.flatMap(m => (info(m) || {}).genres || []), g => g);
-    const langs = countBy(ms, m => m.language);
+    const langs = countBy(ms, m => m.language || 'English');
     h += `<div class="tiles">${stat('Unique Formats', fmt.length)}${stat('3D Movies', ms.filter(m => (m.extras || []).includes('3D')).length)}
-      ${stat('Movies Watched', ms.length)}${stat('Movies in PLF', ms.filter(m => m.format !== 'Standard').length)}
+      ${stat('Movies Watched', ms.length)}${stat('Premium Screens', ms.filter(m => m.format !== 'Standard').length)}
       ${stat('Favorite Genre', genres.length ? genres[0][0] : '—', true)}</div>
-      ${secHead('Format Mix', '', segHTML('fmt'))}<div class="card">${vbars(fmt, CS.pct.fmt, x => FMT_COLOR[x] || 'var(--violet)')}</div>
-      ${secHead('Top Genres')}<div class="card">${genres.length ? hbars(genres.slice(0, 10)) : '<div class="empty">Add a TMDB key in Settings to see genres</div>'}</div>
+      ${secHead('Format mix', '', segHTML('fmt'))}<div class="card">${vbars(fmt, CS.pct.fmt, x => FMT_COLOR[x] || 'var(--f-other)')}</div>
+      ${secHead('How each format was found')}<div class="card">${stackHTML(countBy(ms, m => m.formatSource || 'default'), k => ({ you: 'var(--velvet-hi)', screen: 'var(--bulb)', learned: 'var(--f-plf)', auditorium: 'var(--f-imax)', title: 'var(--f-dolby)', price: 'var(--f-other)' }[k] || 'var(--f-std)'), k => FMT_SOURCE[k] || k)}
+        <p class="note" style="margin-top:10px">AMC emails don't name the format. Set it on a movie or on the Screens tab, and every other showing in that auditorium follows.</p></div>
+      ${secHead('Top genres')}<div class="card">${genres.length ? hbars(genres.slice(0, 10)) : '<div class="empty">Add a TMDB key in Settings to see genres</div>'}</div>
       ${secHead('Languages')}<div class="card">${hbars(langs)}</div>
-      ${secHead('Most Rewatched')}<div class="card">${hbars(countBy(ms, m => cleanTitle(m.title)).filter(x => x[1] > 1).slice(0, 8))}</div>`;
+      ${secHead('Most rewatched')}<div class="card">${hbars(countBy(ms, m => cleanTitle(m.title)).filter(x => x[1] > 1).slice(0, 10))}</div>`;
   } else if (k === 'when') {
     const hb = habits(ms), ser = monthSeries(ms);
     h += `<div class="tiles">${stat('Weekly Streak', hb.weeklyStreak)}${stat('Most Days in a Row', hb.daysInRow)}
@@ -384,9 +467,9 @@ function movieCard(m) {
   const d = m.date, rt = runtime(m);
   const badge = m.access === 'alist' ? 'A-List' : m.access === 'paid' ? 'Paid' : m.access === 'free' ? 'Free' : 'For friends';
   return `<div class="mcard" data-movie="${esc(m.id)}">${poster(m)}<div class="body"><h4>${esc(cleanTitle(m.title) || m.title)}</h4>
-    <div class="rt">${rt ? rt + 'm' : '&nbsp;'}</div><div class="th">${esc(m.theatre)}</div>
-    <div class="dt">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · <b>${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</b></div>
-    <div class="fm">${esc(fmtLabel(m))}</div><span class="badge ${m.access === 'alist' ? 'red' : ''}">${badge}</span>${m.language !== 'English' ? `<span class="badge">${esc(m.language)}</span>` : ''}${m.source === 'manual' ? '<span class="badge">Added by you</span>' : ''}</div></div>`;
+    ${rt ? `<div class="rt">${Math.floor(rt / 60)}h ${rt % 60}m</div>` : ''}<div class="th">${esc(m.theatre)}${m.auditorium ? `, auditorium ${esc(m.auditorium)}` : ''}</div>
+    <div class="dt">${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at <b>${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</b></div>
+    <div class="ft"><span class="fmt" title="${esc(FMT_SOURCE[m.formatSource] || '')}"><i style="background:${FMT_COLOR[m.format] || 'var(--f-other)'}"></i>${esc(fmtLabel(m))}</span><span class="sp" style="flex:1"></span><span class="badge ${m.access === 'alist' ? 'red' : ''}">${badge}</span>${m.language && m.language !== 'English' ? `<span class="badge">${esc(m.language)}</span>` : ''}${m.source === 'manual' ? '<span class="badge">Added by you</span>' : ''}</div></div></div>`;
 }
 function renderMovies() {
   const q = $('q').value.trim().toLowerCase(), f = CS.user.movieFilter;
@@ -411,7 +494,8 @@ function openMovie(id) {
       <div class="muted">${[i.year, i.runtime ? i.runtime + ' min' : '', (i.genres || []).slice(0, 3).join(', ')].filter(Boolean).join(' · ') || '&nbsp;'}</div>
       <div style="margin-top:10px;font-weight:600">${d.toLocaleDateString('en-US', { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}</div>
       <div class="muted">${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ${esc(m.theatre)}</div>
-      <div style="margin-top:10px;font-weight:700">${esc(fmtLabel(m))}</div>
+      <div style="margin-top:10px;font-weight:700"><span class="fmt" style="font-size:15px"><i style="background:${FMT_COLOR[m.format] || 'var(--f-other)'}"></i>${esc(fmtLabel(m))}</span></div>
+      <div class="note">${esc(FMT_SOURCE[m.formatSource] || '')}</div>
       <span class="badge ${m.access === 'alist' ? 'red' : ''}">${{ alist: 'A-List', paid: 'Paid', free: 'Free', friends: 'Bought for friends' }[m.access]}</span>${m.status === 'upcoming' ? '<span class="badge">Upcoming</span>' : ''}</div></div>
     <div class="kv"><div><div class="k">Auditorium · Seat</div><div class="v">${m.auditorium ? 'Aud ' + esc(m.auditorium) : '—'}${m.seats ? ' · ' + esc(m.seats) : ''}</div></div>
       <div><div class="k">Ticket value</div><div class="v">${usd(m.price)}</div></div>
@@ -484,6 +568,7 @@ function openMovieForm(m) {
       const rec = Object.assign({ id: isNew ? 'm:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : m.id, title, showtime: `${$('fDate').value}T${$('fTime').value || '19:00'}:00`, theatre: $('fTheatre').value.trim() || 'Unknown theater', access, price: num('fPrice'), myPaid: access === 'paid' ? (num('fPaid') || num('fPrice')) : 0, tmdbId: pickedId || undefined }, common);
       if (isNew) CS.user.manual.push(rec); else CS.user.manual = CS.user.manual.map(z => z.id === rec.id ? rec : z);
     } else {
+      if (common.format === x.format && !(CS.user.edits[m.id] || {}).format) delete common.format; // only keep a format you actually changed
       CS.user.edits[m.id] = Object.assign({}, CS.user.edits[m.id], common);
     }
     CS.save(); refresh(); closeSheet();
@@ -498,7 +583,6 @@ function openMovieForm(m) {
 }
 
 /* ---------------- SCREENS ---------------- */
-const audKey = (t, a) => t + '|' + a;
 function renderScreens() {
   const mine = CS.movies.filter(m => m.mine && m.status === 'watched');
   const visits = countBy(mine, m => m.theatre);
@@ -517,7 +601,7 @@ function renderScreens() {
   $('screens').innerHTML = `<div class="th-picker"><span>${esc(T)}</span>${ICON.down}<select id="thSel" aria-label="Choose theater">${theaters.map(t => `<option ${t === T ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
     <div class="notes" id="thNotes"><div class="k">Notes</div><div class="v">${tn ? esc(tn) : '<span class="muted">Tap to add notes about this theater</span>'}</div></div>
     <p class="note" style="margin:-8px 4px 16px">${here.length} visit${here.length === 1 ? '' : 's'} · ${rows.length} auditorium${rows.length === 1 ? '' : 's'}</p>
-    <div class="agrid">${rows.map(r => `<div class="acard" data-aud="${esc(r.a)}">${poster(r.ms[0])}<div class="body"><h4>Auditorium ${esc(r.a)} • ${esc(r.fmt === 'Premium (PLF)' ? 'PLF' : r.fmt)}</h4>
+    <div class="agrid">${rows.map(r => `<div class="acard" data-aud="${esc(r.a)}">${poster(r.ms[0])}<div class="body"><h4>Auditorium ${esc(r.a)}<span class="fmt"><i style="background:${FMT_COLOR[r.fmt] || 'var(--f-other)'}"></i>${esc(fmtShort(r.fmt))}</span></h4>
       ${r.u.projector ? `<div class="ln">${esc(r.u.projector)}</div>` : ''}
       ${r.u.w && r.u.h ? `<div class="ln">Screen Size: ${(+r.u.w).toFixed(1)} ft × ${(+r.u.h).toFixed(1)} ft${r.u.ar ? ' · AR ' + esc(r.u.ar) : ''}</div>` : (r.u.ar ? `<div class="ln">AR ${esc(r.u.ar)}</div>` : '')}
       ${r.seat ? `<div class="fav">Favorite Seat: ${esc(r.seat)}</div>` : ''}<div class="ln">${r.ms.length} movie${r.ms.length === 1 ? '' : 's'} here${r.u.notes ? ' · ' + esc(r.u.notes) : ''}</div></div><div class="chev">${ICON.chev.replace('<svg', '<svg width="18" height="18"')}</div></div>`).join('') || '<div class="empty">No auditoriums recorded yet. Tap + to add one.</div>'}</div>`;

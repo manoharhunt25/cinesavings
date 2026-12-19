@@ -4,7 +4,23 @@
 window.CS_CONFIG = {
   googleClientId: '850075305105-c6jlfg8stqndsjdo71j4hcmkbvjpsnfb.apps.googleusercontent.com',
 
-  // Premium auditoriums at your theaters, used to detect format on new tickets.
-  // Example: 'AMC Riverside 16|1': 'IMAX', 'AMC Riverside 16|12': 'Dolby Cinema'
-  premiumAuditoriums: {}
+  // Premium auditoriums, keyed '<theatre as printed on the receipt>|<auditorium number>'.
+  // AMC order emails don't name the format, so this table (plus formats you correct in the app,
+  // which it learns per auditorium) decides IMAX / Dolby Cinema / PLF. Add your theaters here.
+  premiumAuditoriums: {
+    'AMC Edwardsville 12|9': 'Dolby Cinema',
+    'AMC Grand Prairie 18|10': 'IMAX',
+    'AMC Hawthorn 12|1': 'Dolby Cinema',
+    'AMC Jersey Gardens 20|11': 'IMAX',
+    'AMC Lincoln Square 13|1': 'IMAX',
+    'AMC Naperville 16|1': 'Dolby Cinema',
+    'AMC Naperville 16|9': 'IMAX',
+    'AMC River East 21|10': 'Dolby Cinema',
+    'AMC River East 21|12': 'Premium (PLF)',
+    'AMC South Barrington 24|15': 'Dolby Cinema',
+    'AMC South Barrington 24|16': 'IMAX',
+    'AMC Streets Of St Charles 8|6': 'Dolby Cinema',
+    'AMC Streets of Woodfield 20|15': 'IMAX',
+    'AMC Waterfront 22|13': 'IMAX'
+  }
 };
