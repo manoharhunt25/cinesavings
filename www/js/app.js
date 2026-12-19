@@ -159,8 +159,22 @@ function buildMovies() {
     m.date = new Date(m.showtime); m.status = m.date > now ? 'upcoming' : 'watched';
     return m;
   }).filter(m => !m.hidden && !isNaN(m.date)).sort((a, b) => b.date - a.date);
+  CS.movies = dedupeShowings(CS.movies);
   resolveFormats(CS.movies);
   window.CS_STD = CS.base.std || {};
+}
+/* The same showing can arrive twice: once from AMC account history (order "amc-site-…") and once from the
+   order email. Keep one per title + showtime (within 30 min), preferring the email, which has seats and prices. */
+function dedupeShowings(list) {
+  const keep = [], idx = new Map();
+  const rank = m => (m.source === 'manual' ? 1 : String(m.order).startsWith('amc-site') ? 0 : 2);
+  list.forEach(m => {
+    if (!m.mine) { keep.push(m); return; }
+    const k = normTitle(m.title), prev = (idx.get(k) || []).find(o => Math.abs(o.date - m.date) <= 30 * 6e4);
+    if (!prev) { keep.push(m); idx.set(k, (idx.get(k) || []).concat(m)); return; }
+    if (rank(m) > rank(prev)) { keep[keep.indexOf(prev)] = m; idx.set(k, idx.get(k).map(o => o === prev ? m : o)); }
+  });
+  return keep;
 }
 /* Format: emails never name it. Order of trust: your edit on this movie, the title (e.g. "IMAX"),
    a format you set for the auditorium on the Screens tab, a format you corrected on another movie in the
@@ -260,8 +274,8 @@ function drawLine(el, labels, values, tips) {
   const pts = values.map((v, i) => [x(i), y(v)]);
   const line = monotonePath(pts), area = line ? line + ` L${x(n - 1)},${H - B} L${x(0)},${H - B} Z` : '';
   const every = Math.ceil(n / Math.floor(W / 44));
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${[0, .5, 1].map(f => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(mx * f)}" y2="${y(mx * f)}"/>`).join('')}<path d="${area}" fill="#e8344c" fill-opacity=".18"/><path d="${line}" fill="none" stroke="var(--velvet-hi)" stroke-width="2"/>
-    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${n > 30 ? 0 : 4}" fill="var(--velvet-hi)" stroke="var(--panel)" stroke-width="2"/>${values[i] && (n <= 14 || i === values.indexOf(mx) || i === n - 1) ? `<text class="val" x="${p[0]}" y="${p[1] - 12}" text-anchor="middle">${values[i]}</text>` : ''}
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${[0, .5, 1].map(f => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(mx * f)}" y2="${y(mx * f)}"/>`).join('')}<path d="${area}" fill="#a8464f" fill-opacity=".22"/><path d="${line}" fill="none" stroke="var(--bar-hi)" stroke-width="2"/>
+    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${n > 30 ? 0 : 4}" fill="var(--bar-hi)" stroke="var(--panel)" stroke-width="2"/>${values[i] && (n <= 14 || i === values.indexOf(mx) || i === n - 1) ? `<text class="val" x="${p[0]}" y="${p[1] - 12}" text-anchor="middle">${values[i]}</text>` : ''}
     ${i % every === 0 ? `<text x="${p[0]}" y="${H - 8}" text-anchor="middle">${labels[i]}</text>` : ''}<rect x="${p[0] - (W / n) / 2}" y="0" width="${W / n}" height="${H}" fill="transparent" data-tip="${esc(tips ? tips[i] : labels[i] + ': ' + values[i])}"/>`).join('')}</svg>`;
   bindTips(el);
 }
@@ -279,7 +293,7 @@ function monthSeries(ms) {
 function heatmap(ms) {
   const g = SLOTS.map(() => Array(7).fill(0)); ms.forEach(m => g[slotOf(m.date.getHours())][m.date.getDay()]++);
   const mx = Math.max(1, ...g.flat());
-  return `<div class="heat">${SLOTS.map((s, i) => `<div class="rl">${s}</div><div class="cells">${g[i].map((v, d) => `<div class="c" data-tip="${DOW[d]} ${s.toLowerCase()}: ${v}" style="background:rgba(232,52,76,${v ? .18 + .72 * v / mx : .06})">${v || ''}</div>`).join('')}</div>`).join('')}
+  return `<div class="heat">${SLOTS.map((s, i) => `<div class="rl">${s}</div><div class="cells">${g[i].map((v, d) => `<div class="c" data-tip="${DOW[d]} ${s.toLowerCase()}: ${v}" style="background:rgba(217,132,140,${v ? .12 + .6 * v / mx : .05})">${v || ''}</div>`).join('')}</div>`).join('')}
     <div class="days">${DOW.map(d => `<span>${d.slice(0, 3)}</span>`).join('')}</div></div>`;
 }
 
@@ -352,14 +366,14 @@ function renderHome() {
   const friends = CS.movies.filter(m => m.status === 'watched' && inPeriod(m) && m.friendPaid > 0);
   const other = (CS.base.other || []).concat(CS.extra.other || []).filter(o => CS.period === 'all' || String(o.date || '').endsWith(CS.period));
   const conc = sum(CS.movies.filter(m => m.status === 'watched' && inPeriod(m)), m => m.concessions || 0) + sum(other, o => o.paid);
-  const parts = [['A-List membership', fees.total, 'var(--velvet-hi)'], ['Tickets you paid for', sum(ms.filter(m => m.access !== 'alist'), m => m.myPaid), 'var(--f-plf)'],
+  const parts = [['A-List membership', fees.total, 'var(--f-imax)'], ['Tickets you paid for', sum(ms.filter(m => m.access !== 'alist'), m => m.myPaid), 'var(--f-plf)'],
     ['Tickets for friends', sum(friends, m => m.friendPaid), 'var(--f-other)'], ['Concessions and food', conc, 'var(--f-dolby)']];
   const ptotal = sum(parts, p => p[1]);
   const pIdx = periodList().indexOf(CS.period);
   const keep = Math.max(savings, 0), memb = Math.min(fees.total, covered);
   const nonEng = ms.filter(m => (m.language || 'English') !== 'English').length;
   const hl = [
-    ['Unique titles', `${I.unique}`, ms.length > I.unique ? plural(ms.length - I.unique, 'rewatch', 'rewatches') : ''],
+    ['Maxed-out A-List weeks', `${maxWeeks}`, '3 a week until Jul 2026, 4 after'],
     ['Favorite theater', I.theaters[0] ? esc(I.theaters[0][0].replace(/^AMC /, '')) : '—', I.theaters[0] ? plural(I.theaters[0][1], 'visit') : ''],
     ['Busiest month', I.busiest ? I.busiest.label : '—', I.busiest ? plural(I.busiest.n, 'movie') : ''],
     ['Longest weekly streak', I.hb.weeklyStreak ? plural(I.hb.weeklyStreak, 'week') : '—', 'A movie every A-List week'],
@@ -372,49 +386,41 @@ function renderHome() {
     ['First movie', I.asc[0] ? esc(cleanTitle(I.asc[0].title)) : '—', I.asc[0] ? shortDate(I.asc[0].date) : ''],
     ['Latest movie', I.asc.length ? esc(cleanTitle(I.asc[I.asc.length - 1].title)) : '—', I.asc.length ? shortDate(I.asc[I.asc.length - 1].date) : '']
   ];
+  const kv = [
+    ['Movies watched', `${ms.length}`, I.unique < ms.length ? `${I.unique} different titles` : ''],
+    ['Total spent', usd(ptotal), 'Membership, tickets, friends and food'],
+    feeOk ? ['Cost per movie', ms.length ? usd(spent / ms.length) : '—', 'What each movie really cost you'] : ['Average ticket value', ms.length ? usd(ticketValue / ms.length) : '—', 'Per movie you watched'],
+    ['Ticket value', usd0(ticketValue), 'What these tickets would have cost']
+  ];
+  if (withRt) kv.push(['Hours watched', `${Math.floor(mins / 60)}h ${Math.round(mins % 60)}m`, withRt < ms.length ? `Runtimes for ${withRt} of ${ms.length} movies` : '']);
+  if (withRt && feeOk) kv.push(['Cost per hour', usd(spent / hrs), '']);
   $('home').innerHTML = `
-    <div class="ticket">
-      <div class="main">
+    <section class="summary">
+      <div class="sum-main">
         <div class="period"><button class="step-btn" data-step="-1" aria-label="Previous period" ${pIdx <= 0 ? 'disabled' : ''}>${ICON.chevL}</button><b>${periodLabel()}</b><button class="step-btn" data-step="1" aria-label="Next period" ${CS.period === 'all' ? 'disabled' : ''}>${ICON.chev}</button></div>
-        <p class="lbl">A-List savings</p>
-        <div class="big" data-tip="Ticket value and waived fees on your A-List tickets, minus membership">${usd0(savings)}${feeOk ? '' : '<sup>*</sup>'}</div>
-        <div class="sub">${usd(covered)} in tickets and fees covered, ${usd(fees.total)} in membership</div>
-        <div class="vc"><div class="bar">${covered ? `<i style="flex:${memb};background:#00000066" data-tip="Membership: ${usd(fees.total)}"></i><i style="flex:${keep};background:#fff" data-tip="You kept: ${usd(keep)}"></i>` : ''}</div>
-          <div class="legend"><span><i style="background:#00000066;outline:1px solid #ffffff55"></i>Membership</span><span><i style="background:#fff"></i>What you kept${feeOk && covered ? `, ${pct}%` : ''}</span></div></div>
+        <p class="lbl">Saved with A-List</p>
+        <div class="big" data-tip="Ticket value and waived fees on your A-List tickets, minus membership">${usd(savings)}${feeOk ? '' : '<sup>*</sup>'}</div>
+        <p class="sub">${usd(covered)} covered on ${plural(al.length, 'A-List movie')}, minus ${usd(fees.total)} in membership${feeOk && covered ? `. You kept ${pct}%.` : '.'}</p>
+        ${feeOk ? '' : `<p class="note warn">* ${fees.set ? `Membership is only entered from ${MONTHS[+fees.from.slice(5) - 1]} ${fees.from.slice(0, 4)}, so earlier months aren't subtracted. ` : ''}<a href="#" id="setFee">Add your price in Settings</a></p>`}
       </div>
-      <div class="stub">
-        <div><div class="k">A-List movies</div><div class="v">${al.length}</div></div>
-        <div data-tip="Weeks you used every A-List reservation: 3 a week until Jul 2026, 4 a week after"><div class="k">Maxed-out weeks</div><div class="v">${maxWeeks}</div></div>
-        <div><div class="k">Saved per movie</div><div class="v">${al.length && feeOk ? usd(savings / al.length) : '—'}</div></div>
-      </div>
-    </div>
-    ${feeOk ? '' : `<p class="note warn" style="margin:10px 2px 0">* ${fees.set ? `Your saved A-List price starts ${MONTHS[+fees.from.slice(5) - 1]} ${fees.from.slice(0, 4)}, so membership before then isn't subtracted yet. ` : ''}Add your monthly price in <a href="#" id="setFee">Settings</a>.</p>`}
-    <div class="strip">
-      <div class="s"><div class="k">Movies watched</div><div class="v">${ms.length}</div></div>
-      <div class="s"><div class="k">Ticket value</div><div class="v">${usd0(ticketValue)}</div></div>
-      <div class="s"><div class="k">Membership paid</div><div class="v">${fees.set ? usd0(fees.total) + (feeOk ? '' : '*') : '—'}</div></div>
-      <div class="s"><div class="k">Hours watched</div><div class="v">${withRt ? `${Math.floor(mins / 60)}<small>h</small> ${Math.round(mins % 60)}<small>m</small>` : '—'}</div></div>
-      <div class="s"><div class="k">Cost per movie</div><div class="v">${ms.length && feeOk ? usd(spent / ms.length) : '—'}</div></div>
-      <div class="s"><div class="k">Cost per hour</div><div class="v">${hrs && feeOk ? usd(spent / hrs) : '—'}</div></div>
-    </div>
-    ${withRt && withRt < ms.length ? `<p class="note" style="margin:8px 2px 0">Hours use runtimes for ${withRt} of ${ms.length} movies.</p>` : (!withRt && ms.length ? `<p class="note" style="margin:8px 2px 0">Hours watched and cost per hour need movie runtimes. Add a free TMDB key in <a href="#" class="toSettings">Settings</a>.</p>` : '')}
+      <div class="sum-kv">${kv.map(([k, v, sm]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div>${sm ? `<div class="s">${sm}</div>` : ''}</div>`).join('')}</div>
+    </section>
+    ${!withRt && ms.length ? `<p class="note" style="margin:8px 2px 0">Add a free TMDB key in <a href="#" class="toSettings">Settings</a> to see hours watched, posters and genres.</p>` : ''}
     <div class="board">
-      <section class="panel w7">${panelHead('Highlights')}<div class="hl">${hl.map(([k, v, sm]) => `<div class="r"><span class="k">${k}</span><span class="v">${v}${sm ? `<small>${sm}</small>` : ''}</span></div>`).join('')}</div></section>
-      <section class="panel w5">${panelHead('Most watched')}
-        ${I.rewatch.length ? `<div class="reel">${I.rewatch.slice(0, 5).map(v => `<div class="it" data-movie="${esc(v[0].id)}">${poster(v[0]).replace('</div>', `<span class="x">${v.length}×</span></div>`)}<div class="t">${esc(cleanTitle(v[0].title))}</div><div class="c">Last ${shortDate(v[0].date)}</div></div>`).join('')}</div>`
-          : `<div class="empty">No rewatches${CS.period === 'all' ? '' : ' in ' + CS.period} yet.</div>`}
-        ${I.rewatch.length > 5 ? `<div class="lgd more-rw">${I.rewatch.slice(5, 11).map(v => `<div class="r" data-movie="${esc(v[0].id)}" style="cursor:pointer"><span class="nm">${esc(cleanTitle(v[0].title))}</span><span class="n">${v.length}×</span></div>`).join('')}</div>
-          <p class="note" style="margin-top:8px">${plural(I.rewatch.length, 'movie')} seen more than once.</p>` : ''}
-      </section>
-      <section class="panel w6">${panelHead('Formats', 'what')}${fmt.length ? stackHTML(fmt, k => FMT_COLOR[k] || 'var(--f-other)', fmtShort) : '<div class="empty">No movies in this period</div>'}</section>
-      <section class="panel w6">${panelHead('Languages', 'what')}${I.langs.length ? hbars(I.langs.slice(0, 6), v => `${v} <span class="muted" style="font-weight:400">${Math.round(v / ms.length * 100)}%</span>`) : '<div class="empty">No movies in this period</div>'}</section>
       <section class="panel w8">${panelHead('Movies per month', 'when')}<div class="line" id="homeLine"></div></section>
-      <section class="panel w4">${panelHead('By day of the week', 'when')}${dowHTML(ms)}<p class="note" style="margin-top:10px">In A-List week order, Friday to Thursday.</p></section>
-      <section class="panel w6">${panelHead('Where I watch', 'where')}${hbars(I.theaters.slice(0, 6).map(([k, v]) => [k.replace(/^AMC /, ''), v]))}</section>
-      <section class="panel w6">${panelHead('Money spent')}
+      <section class="panel w4">${panelHead('Money spent')}
         <div class="stack">${parts.filter(p => p[1] > 0).map(p => `<i data-tip="${esc(p[0])}: ${usd(p[1])}" style="flex:${p[1]};background:${p[2]}"></i>`).join('')}</div>
         <div class="lgd">${parts.map(p => `<div class="r"><i class="sw" style="background:${p[2]}"></i><span class="nm">${p[0]}</span><span class="n">${p[0] === 'A-List membership' && !fees.set ? '—' : usd(p[1])}</span></div>`).join('')}
-        <div class="r"><span class="nm" style="color:var(--text);font-weight:700">Total spent</span><span class="n">${usd(ptotal)}</span></div></div></section>
+        <div class="r"><span class="nm" style="color:var(--text);font-weight:700">Total</span><span class="n">${usd(ptotal)}</span></div></div></section>
+      <section class="panel w6">${panelHead('Formats', 'what')}${fmt.length ? stackHTML(fmt, k => FMT_COLOR[k] || 'var(--f-other)', fmtShort) : '<div class="empty">No movies in this period</div>'}</section>
+      <section class="panel w6">${panelHead('Where I watch', 'where')}${hbars(I.theaters.slice(0, 5).map(([k, v]) => [k.replace(/^AMC /, ''), v]))}</section>
+      <section class="panel w6">${panelHead('Languages', 'what')}${I.langs.length ? hbars(I.langs.slice(0, 5), v => `${v} <span class="muted" style="font-weight:400">${Math.round(v / ms.length * 100)}%</span>`) : '<div class="empty">No movies in this period</div>'}</section>
+      <section class="panel w6">${panelHead('Day of the week', 'when')}${dowHTML(ms)}</section>
+      <section class="panel w8">${panelHead('Highlights')}<div class="hl">${hl.map(([k, v, sm]) => `<div class="r"><span class="k">${k}</span><span class="v">${v}${sm ? `<small>${sm}</small>` : ''}</span></div>`).join('')}</div></section>
+      <section class="panel w4">${panelHead('Seen more than once')}
+        ${I.rewatch.length ? `<div class="lgd">${I.rewatch.slice(0, 8).map(v => `<div class="r rw" data-movie="${esc(v[0].id)}" data-tip="${esc(v.map(m => shortDate(m.date) + ', ' + m.theatre.replace(/^AMC /, '')).join('<br>'))}"><span class="nm">${esc(cleanTitle(v[0].title))}</span><span class="n">${v.length} times</span></div>`).join('')}</div>
+          ${I.rewatch.length > 8 ? `<p class="note" style="margin-top:8px">${plural(I.rewatch.length, 'movie')} in all. Each is a separate A-List ticket in your name.</p>` : '<p class="note" style="margin-top:8px">Each is a separate A-List ticket in your name.</p>'}`
+          : `<div class="empty">No repeat viewings${CS.period === 'all' ? '' : ' in ' + CS.period}.</div>`}</section>
     </div>`;
   bindCommon($('home'));
   const sf = $('setFee'); if (sf) sf.onclick = e => { e.preventDefault(); openSettings(); };
