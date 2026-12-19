@@ -1,6 +1,6 @@
 /* Cinesavings — loads the user's saved data (or the demo set), then starts the app. */
 (function () {
-  const V = '10'; // bump on every release so browsers fetch fresh files
+  const V = '11'; // bump on every release so browsers fetch fresh files
   const loadScript = src => new Promise((ok, fail) => {
     const s = document.createElement('script');
     s.src = src + '?v=' + V; s.onload = ok; s.onerror = () => fail(new Error('Could not load ' + src));

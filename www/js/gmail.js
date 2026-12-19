@@ -3,7 +3,7 @@
 (function () {
   const cfg = window.CS_CONFIG || {};
   const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
-  const QUERY = 'from:amctheatres.com (subject:"Order Number" OR subject:Cancelation OR subject:Refund)';
+  const QUERY = '(from:amctheatres.com (subject:"Order Number" OR subject:Cancelation OR subject:Refund)) OR (from:tickets@marcustheatres.com (subject:"ticket purchase" OR subject:canceled))';
   let token = null, expiry = 0, busy = false;
   const linked = () => { try { return localStorage.getItem('cs-gmail-linked') === '1'; } catch (e) { return false; } };
 
@@ -47,7 +47,7 @@
         CS.base = { generated: new Date().toISOString().slice(0, 10), rows: [], other: [], knownThreads: [], lastEmail: '2000-01-01', std: {}, demo: false };
         CS.extra = { rows: [], cancels: [], other: [], threads: [], lastEmail: '2000-01-01', syncedAt: null };
       }
-      CS.status('Checking Gmail for new AMC emails…');
+      CS.status('Checking Gmail for new ticket emails…');
       const known = new Set((CS.base.knownThreads || []).concat(CS.extra.threads));
       const since = new Date((CS.extra.lastEmail || '2000-01-01') + 'T00:00:00'); since.setDate(since.getDate() - 2);
       const q = encodeURIComponent(`${QUERY} after:${since.getFullYear()}/${since.getMonth() + 1}/${since.getDate()}`);
@@ -55,7 +55,7 @@
       do { const r = await api(`threads?q=${q}&maxResults=100${page ? '&pageToken=' + page : ''}`); (r.threads || []).forEach(t => ids.push(t.id)); page = r.nextPageToken || ''; } while (page);
       const fresh = ids.filter(id => !known.has(id)); let added = 0, canc = 0;
       for (let i = 0; i < fresh.length; i++) {
-        CS.status(`Reading AMC email ${i + 1} of ${fresh.length}…`);
+        CS.status(`Reading ticket email ${i + 1} of ${fresh.length}…`);
         const th = await api(`threads/${fresh[i]}?format=full`);
         (th.messages || []).map(simple).forEach(m => {
           if (m.date.slice(0, 10) > CS.extra.lastEmail) CS.extra.lastEmail = m.date.slice(0, 10);

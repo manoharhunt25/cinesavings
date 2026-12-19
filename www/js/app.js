@@ -17,11 +17,11 @@ const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', '
 const SLOTS = ['Morning', 'Afternoon', 'Evening', 'Night'];
 const slotOf = h => h < 12 ? 0 : h < 17 ? 1 : h < 21 ? 2 : 3;
 const FORMATS = ['Standard', 'IMAX', 'Dolby Cinema', 'Premium (PLF)', 'Other'];
-const EXTRAS = ['3D', 'HFR', 'Laser', '70mm', 'D-BOX', '4DX', 'ScreenX', 'Dine-In'];
+const EXTRAS = ['3D', 'HFR', 'Laser', '70mm', 'Dome', 'D-BOX', '4DX', 'ScreenX', 'Dine-In'];
 const FMT_COLOR = { 'Standard': 'var(--f-std)', 'IMAX': 'var(--f-imax)', 'Dolby Cinema': 'var(--f-dolby)', 'Premium (PLF)': 'var(--f-plf)', 'Other': 'var(--f-other)' };
 const fmtShort = f => f === 'Dolby Cinema' ? 'Dolby' : f === 'Premium (PLF)' ? 'PLF' : f;
 const KNOWN_AUDS = (window.CS_CONFIG && window.CS_CONFIG.premiumAuditoriums) || {};
-const FMT_SOURCE = { you: 'You set this', screen: 'Set on the Screens tab for this auditorium', learned: 'Learned from a format you set for this auditorium', auditorium: 'Known premium auditorium', title: 'From the ticket title', price: 'Guessed from the ticket price', default: 'Standard, no premium screen matched' };
+const FMT_SOURCE = { you: 'You set this', screen: 'Set on the Screens tab for this auditorium', learned: 'Learned from a format you set for this auditorium', auditorium: 'Known premium auditorium', title: 'From the ticket title', ticket: 'From the ticket', price: 'Guessed from the ticket price', default: 'Standard, no premium screen matched' };
 const ICON = {
   ticket: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M3 8a2 2 0 0 0 0 4v4h18v-4a2 2 0 0 1 0-4V4H3z" transform="translate(0 2)"/></svg>',
   card: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>',
@@ -148,7 +148,7 @@ function emailMovie(r) {
   const m = {
     id: 'e:' + r.order + '|' + r.title + '|' + r.showtime, source: 'email', order: r.order, title: r.title, showtime: r.showtime,
     theatre: r.theatre, auditorium: r.auditorium || '', seats: r.seats || '', format: r.format || 'Standard', formatSource: r.format_source || '',
-    extras: /\b3D\b/i.test(r.title) ? ['3D'] : [], language: r.language || 'English', mine, access, qty: r.qty || 1,
+    extras: r.extras || (/\b3D\b/i.test(r.title) ? ['3D'] : []), chain: r.chain || (/^AMC\b/.test(r.theatre || '') ? 'AMC' : ''), language: r.language || 'English', mine, access, qty: r.qty || 1,
     price: r.ticket_price || 0, alistValue: alist ? (r.alist_savings || r.ticket_price || 0) : 0, feeWaived: alist ? (r.waived_fee || 0) : 0,
     myPaid, friendPaid: friendPaid || 0, friendSeats: r.friend_seats != null ? r.friend_seats : (r.qty || 1) - (r.alist_tickets || 0),
     concessions: 0, notes: ''
@@ -187,7 +187,11 @@ function dedupeShowings(list) {
     if (!m.mine) { keep.push(m); return; }
     const k = movieKey(m), prev = (idx.get(k) || []).find(o => Math.abs(o.date - m.date) <= 30 * 6e4);
     if (!prev) { keep.push(m); idx.set(k, (idx.get(k) || []).concat(m)); return; }
-    if (rank(m) > rank(prev)) { keep[keep.indexOf(prev)] = m; idx.set(k, idx.get(k).map(o => o === prev ? m : o)); }
+    const asFriends = x => Object.assign(x, { mine: false, access: 'friends', friendPaid: (x.friendPaid || 0) + (x.myPaid || 0), myPaid: 0, alistValue: 0, feeWaived: 0, friendSeats: x.qty || 1 });
+    let drop = m;
+    if (rank(m) > rank(prev)) { keep[keep.indexOf(prev)] = m; idx.set(k, idx.get(k).map(o => o === prev ? m : o)); drop = prev; }
+    // two real orders for the same showing: you sat in one, the other was for friends
+    if (rank(drop) === 2 && drop.access !== 'alist') keep.push(asFriends(drop));
   });
   return keep;
 }
@@ -202,7 +206,7 @@ function resolveFormats(list) {
   CS.learnedAuds = learned;
   list.forEach(m => {
     if (m.userFormat) { m.format = m.userFormat; m.formatSource = 'you'; return; }
-    if (m.formatSource === 'title') return;
+    if (m.formatSource === 'title' || m.formatSource === 'ticket') return;
     if (!m.auditorium) return;
     const k = audKey(m.theatre, m.auditorium), set = (CS.user.auds[k] || {}).format;
     if (set) { m.format = set; m.formatSource = 'screen'; }
@@ -293,6 +297,22 @@ function drawLine(el, labels, values, tips) {
     ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${n > 30 ? 0 : 4}" fill="var(--bar-hi)" stroke="var(--panel)" stroke-width="2"/>${values[i] && (n <= 14 || i === values.indexOf(mx) || i === n - 1) ? `<text class="val" x="${p[0]}" y="${p[1] - 12}" text-anchor="middle">${values[i]}</text>` : ''}
     ${i % every === 0 ? `<text x="${p[0]}" y="${H - 8}" text-anchor="middle">${labels[i]}</text>` : ''}<rect x="${p[0] - (W / n) / 2}" y="0" width="${W / n}" height="${H}" fill="transparent" data-tip="${esc(tips ? tips[i] : labels[i] + ': ' + values[i])}"/>`).join('')}</svg>`;
   bindTips(el);
+}
+function drawBars(el, labels, values, tips) {
+  const W = el.clientWidth || 340, H = 240, L = 28, R = 6, T = 22, B = 28, n = labels.length; if (!n) { el.innerHTML = '<div class="empty">No movies in this period</div>'; return; }
+  const mx = Math.max(1, ...values), step = mx <= 5 ? 1 : mx <= 12 ? 2 : 5, top = Math.ceil(mx / step) * step;
+  const bw = (W - L - R) / n, gap = Math.min(6, bw * .22), y = v => T + (H - T - B) * (1 - v / top);
+  const every = Math.ceil(n / Math.floor((W - L) / 40)), cur = new Date(), curKey = `${MONTHS[cur.getMonth()]} ${cur.getFullYear()}`;
+  let g = '';
+  for (let v = 0; v <= top; v += step) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  values.forEach((v, i) => {
+    const x = L + i * bw + gap / 2, w = Math.max(bw - gap, 1), h = (H - T - B) * v / top, isNow = tips && tips[i] && tips[i].startsWith(curKey);
+    if (v) g += `<path d="M${x},${y(0)}V${y(v) + Math.min(3, h)}Q${x},${y(v)} ${x + Math.min(3, w / 2)},${y(v)}H${x + w - Math.min(3, w / 2)}Q${x + w},${y(v)} ${x + w},${y(v) + Math.min(3, h)}V${y(0)}Z" fill="${isNow ? 'var(--bar-hi)' : 'var(--bar)'}"/>`;
+    if (v && n <= 24) g += `<text class="val" x="${x + w / 2}" y="${y(v) - 6}" text-anchor="middle">${v}</text>`;
+    if (i % every === 0) g += `<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${labels[i]}</text>`;
+    g += `<rect x="${L + i * bw}" y="${T}" width="${bw}" height="${H - T - B}" fill="transparent" data-tip="${esc(tips ? tips[i] : labels[i] + ': ' + v)}"/>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`; bindTips(el);
 }
 function monthSeries(ms) {
   if (CS.period !== 'all') { const v = Array(12).fill(0); ms.forEach(m => v[m.date.getMonth()]++); return { labels: MONTHS, values: v, keys: MONTHS.map((_, i) => `${MONTHS[i]} ${CS.period}`) }; }
@@ -409,11 +429,12 @@ function renderHome() {
   ];
   if (withRt) kv.push(['Hours watched', `${Math.floor(mins / 60)}h ${Math.round(mins % 60)}m`, withRt < ms.length ? `Runtimes for ${withRt} of ${ms.length} movies` : '']);
   if (withRt && feeOk) kv.push(['Cost per hour', usd(spent / hrs), '']);
+  const thisYear = new Date().getFullYear();
   $('home').innerHTML = `
+    <div class="years" role="tablist" aria-label="Period">${[...years()].reverse().map(y => `<button role="tab" data-year="${y}" aria-selected="${CS.period === y}" class="${y === thisYear ? 'now' : ''}">${y}${y === thisYear ? '<i>This year</i>' : ''}</button>`).join('')}<button role="tab" data-year="all" aria-selected="${CS.period === 'all'}">All time</button></div>
     <section class="summary">
       <div class="sum-main">
-        <div class="period"><button class="step-btn" data-step="-1" aria-label="Previous period" ${pIdx <= 0 ? 'disabled' : ''}>${ICON.chevL}</button><b>${periodLabel()}</b><button class="step-btn" data-step="1" aria-label="Next period" ${CS.period === 'all' ? 'disabled' : ''}>${ICON.chev}</button></div>
-        <p class="lbl">Saved with A-List</p>
+        <p class="lbl">Saved with A-List${CS.period === 'all' ? ', all time' : ' in ' + CS.period}</p>
         <div class="big" data-tip="Ticket value and waived fees on your A-List tickets, minus membership">${usd(savings)}${feeOk ? '' : '<sup>*</sup>'}</div>
         <p class="sub">${usd(covered)} covered on ${plural(al.length, 'A-List movie')}, minus ${usd(fees.total)} in membership${feeOk && covered ? `. You kept ${pct}%.` : '.'}</p>
         ${feeOk ? '' : `<p class="note warn">* ${fees.set ? `Membership is only entered from ${MONTHS[+fees.from.slice(5) - 1]} ${fees.from.slice(0, 4)}, so earlier months aren't subtracted. ` : ''}<a href="#" id="setFee">Add your price in Settings</a></p>`}
@@ -421,8 +442,8 @@ function renderHome() {
       <div class="sum-kv">${kv.map(([k, v, sm]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div>${sm ? `<div class="s">${sm}</div>` : ''}</div>`).join('')}</div>
     </section>
     <section class="panel mw">${panelHead('Most watched')}
-      ${I.rewatch.length ? `<div class="reel">${I.rewatch.slice(0, 8).map(v => { const r = groupRep(v); return `<div class="it" data-movie="${esc(r.id)}" data-tip="${esc(v.map(m => shortDate(m.date) + ', ' + m.theatre.replace(/^AMC /, '')).join('<br>'))}">${poster(r).replace('</div>', `<span class="x">${v.length}×</span></div>`)}<div class="t">${esc(cleanTitle(r.title))}</div><div class="c">${plural(v.length, 'time')}</div></div>`; }).join('')}</div>
-        ${I.rewatch.length > 8 ? `<p class="note" style="margin-top:12px">${plural(I.rewatch.length, 'movie')} seen more than once.</p>` : ''}`
+      ${I.rewatch.length ? `<div class="reel">${I.rewatch.slice(0, 5).map(v => { const r = groupRep(v); return `<div class="it" data-movie="${esc(r.id)}" data-tip="${esc(v.map(m => shortDate(m.date) + ', ' + m.theatre.replace(/^AMC /, '')).join('<br>'))}">${poster(r).replace('</div>', `<span class="x">${v.length}×</span></div>`)}<div class="t">${esc(cleanTitle(r.title))}</div><div class="c">${plural(v.length, 'time')}</div></div>`; }).join('')}</div>
+        `
         : `<div class="empty">No repeat viewings${CS.period === 'all' ? '' : ' in ' + CS.period}.</div>`}
     </section>
     ${!withRt && ms.length ? `<p class="note" style="margin:8px 2px 0">Add a free TMDB key in <a href="#" class="toSettings">Settings</a> to see hours watched, posters and genres.</p>` : ''}
@@ -434,14 +455,14 @@ function renderHome() {
         <div class="r"><span class="nm" style="color:var(--text);font-weight:700">Total</span><span class="n">${usd(ptotal)}</span></div></div></section>
       <section class="panel w6">${panelHead('Formats', 'what')}${fmt.length ? stackHTML(fmt, k => FMT_COLOR[k] || 'var(--f-other)', fmtShort) : '<div class="empty">No movies in this period</div>'}</section>
       <section class="panel w6">${panelHead('Where I watch', 'where')}${hbars(I.theaters.slice(0, 5).map(([k, v]) => [k.replace(/^AMC /, ''), v]))}</section>
-      <section class="panel w6">${panelHead('Languages', 'what')}${I.langs.length ? hbars(I.langs.slice(0, 5), v => `${v} <span class="muted" style="font-weight:400">${Math.round(v / ms.length * 100)}%</span>`) : '<div class="empty">No movies in this period</div>'}</section>
-      <section class="panel w6">${panelHead('Day of the week', 'when')}${dowHTML(ms)}</section>
+      <section class="panel w12">${panelHead('Languages', 'what')}${I.langs.length ? hbars(I.langs.slice(0, 5), v => `${v} <span class="muted" style="font-weight:400">${Math.round(v / ms.length * 100)}%</span>`) : '<div class="empty">No movies in this period</div>'}</section>
       <section class="panel w12">${panelHead('Highlights')}<div class="hl">${hl.map(([k, v, sm]) => `<div class="r"><span class="k">${k}</span><span class="v">${v}${sm ? `<small>${sm}</small>` : ''}</span></div>`).join('')}</div></section>
     </div>`;
   bindCommon($('home'));
+  $('home').querySelectorAll('[data-year]').forEach(b => b.onclick = () => { CS.period = b.dataset.year === 'all' ? 'all' : +b.dataset.year; render(); });
   const sf = $('setFee'); if (sf) sf.onclick = e => { e.preventDefault(); openSettings(); };
   $('home').querySelectorAll('.toSettings').forEach(a => a.onclick = e => { e.preventDefault(); openSettings(); });
-  drawLine($('homeLine'), ser.labels, ser.values, ser.keys.map((k, i) => `${k}: ${plural(ser.values[i], 'movie')}`));
+  drawBars($('homeLine'), ser.labels, ser.values, ser.keys.map((k, i) => `${k}: ${plural(ser.values[i], 'movie')}`));
 }
 
 /* ---------------- DETAIL PAGES ---------------- */
@@ -470,7 +491,7 @@ function renderDetail() {
       ${secHead('When I Go')}<div class="card">${heatmap(ms)}</div>
       <p class="note" style="margin:10px 4px">Weeks follow A-List weeks (Friday–Thursday).</p>`;
     $('detail').innerHTML = h; bindCommon($('detail'));
-    drawLine($('detLine'), ser.labels, ser.values, ser.keys.map((x, i) => `${x}: ${ser.values[i]} movies`)); return;
+    drawBars($('detLine'), ser.labels, ser.values, ser.keys.map((x, i) => `${x}: ${ser.values[i]} movies`)); return;
   } else {
     const th = countBy(ms, m => m.theatre);
     h += `<div class="tiles">${stat('Theaters', th.length)}${stat('Auditoriums', new Set(ms.filter(m => m.auditorium).map(m => m.theatre + '|' + m.auditorium)).size)}
@@ -491,7 +512,7 @@ function movieCard(m) {
   return `<div class="mcard" data-movie="${esc(m.id)}">${poster(m)}<div class="body"><h4>${esc(cleanTitle(m.title) || m.title)}</h4>
     ${rt ? `<div class="rt">${Math.floor(rt / 60)}h ${rt % 60}m</div>` : ''}<div class="th">${esc(m.theatre)}${m.auditorium ? `, auditorium ${esc(m.auditorium)}` : ''}</div>
     <div class="dt">${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at <b>${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</b></div>
-    <div class="ft"><span class="fmt" title="${esc(FMT_SOURCE[m.formatSource] || '')}"><i style="background:${FMT_COLOR[m.format] || 'var(--f-other)'}"></i>${esc(fmtLabel(m))}</span><span class="sp" style="flex:1"></span><span class="badge ${m.access === 'alist' ? 'red' : ''}">${badge}</span>${m.language && m.language !== 'English' ? `<span class="badge">${esc(m.language)}</span>` : ''}${m.source === 'manual' ? '<span class="badge">Added by you</span>' : ''}</div></div></div>`;
+    <div class="ft"><span class="fmt" title="${esc(FMT_SOURCE[m.formatSource] || '')}"><i style="background:${FMT_COLOR[m.format] || 'var(--f-other)'}"></i>${esc(fmtLabel(m))}</span><span class="sp" style="flex:1"></span><span class="badge ${m.access === 'alist' ? 'red' : ''}">${badge}</span>${m.language && m.language !== 'English' ? `<span class="badge">${esc(m.language)}</span>` : ''}${m.chain && m.chain !== 'AMC' ? `<span class="badge chain">${esc(m.chain)}</span>` : ''}${m.source === 'manual' ? '<span class="badge">Added by you</span>' : ''}</div></div></div>`;
 }
 function renderMovies() {
   const q = $('q').value.trim().toLowerCase(), f = CS.user.movieFilter;
@@ -758,6 +779,8 @@ function render() {
 function refresh() { buildMovies(); render(); }
 CS.refresh = refresh;
 buildMovies();
+(function pinYear() { const y = new Date().getFullYear(), ys = years(); CS.period = ys.includes(y) ? y : (ys[ys.length - 1] || 'all'); })();
+if (!CS.user.v3) { CS.user.filter = 'all'; CS.user.v3 = 1; CS.save(); } // count paid and non-AMC movies too
 if (!(CS.user.fees || []).length && CS.base.demo) CS.user.fees = [{ from: '2025-01', fee: 22.99 }];
 render();
 if (CS.user.tmdbKey) TMDB.enrich().then(r => { if (r.found) refresh(); }).catch(() => { });

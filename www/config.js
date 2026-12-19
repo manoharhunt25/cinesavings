@@ -8,6 +8,8 @@ window.CS_CONFIG = {
   // AMC order emails don't name the format, so this table (plus formats you correct in the app,
   // which it learns per auditorium) decides IMAX / Dolby Cinema / PLF. Add your theaters here.
   premiumAuditoriums: {
+    'AMC Easton Town Center 30|14': 'IMAX',
+    'AMC Easton Town Center 30|16': 'Dolby Cinema',
     'AMC Edwardsville 12|9': 'Dolby Cinema',
     'AMC Grand Prairie 18|10': 'IMAX',
     'AMC Hawthorn 12|1': 'Dolby Cinema',
