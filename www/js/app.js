@@ -246,9 +246,11 @@ function feeTotal() { // membership cost for the selected period
 }
 const weekStart = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - (x.getDay() + 2) % 7); return x; }; // A-List weeks start Friday
 const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-// A-List weekly reservation limit: 3 per week until July 2026, 4 per week after (by the week's Friday start)
-const LIMIT_CHANGE = new Date(2026, 6, 1).getTime();
-const weekLimit = t => t >= LIMIT_CHANGE ? 4 : 3;
+// A-List weekly reservation limit, from the plan history in config.js (a week counts by its Friday start)
+const PLAN = (window.CS_CONFIG && window.CS_CONFIG.alistPlan) || { prices: [], weeklyLimit: [{ from: '2000-01-01', limit: 3 }] };
+const LIMITS = PLAN.weeklyLimit.map(l => ({ t: new Date(l.from + 'T00:00:00').getTime(), limit: l.limit, from: l.from })).sort((a, b) => a.t - b.t);
+const weekLimit = t => (LIMITS.filter(l => l.t <= t).pop() || LIMITS[0]).limit;
+const limitText = () => LIMITS.length > 1 ? LIMITS.map((l, i) => i ? `${l.limit} from ${new Date(l.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : `${l.limit} a week`).join(', ') : `${LIMITS[0].limit} a week`;
 function countBy(a, f) { const m = new Map(); a.forEach(x => { const k = f(x); if (k == null || k === '') return; m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((x, y) => y[1] - x[1]); }
 function longestRun(sortedTimes, step) { let best = 0, cur = 0, prev = null; sortedTimes.forEach(t => { cur = prev != null && Math.round((t - prev) / step) === 1 ? cur + 1 : 1; best = Math.max(best, cur); prev = t; }); return best; }
 function habits(ms) {
@@ -419,7 +421,7 @@ function renderHome() {
   const keep = Math.max(savings, 0), memb = Math.min(fees.total, covered);
   const nonEng = ms.filter(m => (m.language || 'English') !== 'English').length;
   const hl = [
-    ['Maxed-out A-List weeks', `${maxWeeks}`, '3 a week until Jul 2026, 4 after'],
+    ['Maxed-out A-List weeks', `${maxWeeks}`, limitText()],
     ['Favorite theater', I.theaters[0] ? esc(I.theaters[0][0].replace(/^AMC /, '')) : '—', I.theaters[0] ? plural(I.theaters[0][1], 'visit') : ''],
     ['Busiest month', I.busiest ? I.busiest.label : '—', I.busiest ? plural(I.busiest.n, 'movie') : ''],
     ['Longest weekly streak', I.hb.weeklyStreak ? plural(I.hb.weeklyStreak, 'week') : '—', 'A movie every A-List week'],
@@ -802,5 +804,12 @@ buildMovies();
 (function pinYear() { const y = new Date().getFullYear(), ys = years(); CS.period = ys.includes(y) ? y : (ys[ys.length - 1] || 'all'); })();
 if (!CS.user.v3) { CS.user.filter = 'all'; CS.user.v3 = 1; CS.save(); } // count paid and non-AMC movies too
 if (!(CS.user.fees || []).length && CS.base.demo) CS.user.fees = [{ from: '2025-01', fee: 22.99 }];
+// Your A-List price history (config.js) is saved as your membership prices once, on every device.
+if (!CS.base.demo && PLAN.prices.length && CS.user.planV !== 1) {
+  const mine = (CS.user.fees || []).filter(f => f.from && f.fee > 0);
+  const known = PLAN.prices.map(p => ({ from: p.from, fee: p.fee }));
+  if (!mine.length || mine[0].from > known[0].from || mine.every(f => known.some(k => k.from === f.from && k.fee === f.fee))) CS.user.fees = known;
+  CS.user.planV = 1; CS.save();
+}
 render();
 if (CS.user.tmdbKey) TMDB.enrich().then(r => { if (r.found) refresh(); }).catch(() => { });
