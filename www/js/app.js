@@ -62,14 +62,28 @@ CS.status = t => { $('status').textContent = t || ''; };
 
 /* ---------------- titles & TMDB ---------------- */
 function cleanTitle(t) {
-  return String(t || '')
+  return String(t || '').replace(/\s*\((?:[^)]*)\)/g, '')
     .replace(/\s*[-–:]\s*(the\s+)?imax(\s+experience)?\b.*$/i, '')
-    .replace(/\b(IMAX|RealD|Early Access|Fan Event|Fan First|Opening Night|Advance Screening|Sneak Peek|Encore|Re-?release)\b.*$/i, '')
+    .replace(/\b(IMAX|RealD|Early Access|Fan Event|Fan First|Opening Night|Advance Screening|Sneak Peek|Insider Screenings?|Encore|Re-?release)\b.*$/i, '')
     .replace(/\b\d+(st|nd|rd|th) Anniversary\b.*$/i, '')
     .replace(/\s*\((?:[^)]*)\)/g, '').replace(/\s*\b3D\b/i, '')
     .replace(/[\s\-–:]+$/, '').replace(/\s+/g, ' ').trim();
 }
 const normTitle = t => cleanTitle(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const EVENT_RX = /\b(IMAX|Early Access|Fan Event|Fan First|Opening Night|Advance Screening|Sneak Peek|Insider Screenings?|Anniversary|Premiere|Day)\b/i;
+/* Event showings like "Godzilla Minus Zero - Godzilla Day IMAX Early Access" count as the same movie as
+   "Godzilla Minus Zero", but only when the part before the dash is exactly another movie you watched. */
+function buildTitleAliases(list) {
+  const names = new Set(list.map(m => normTitle(m.title))), alias = {};
+  list.forEach(m => {
+    const parts = String(m.title).split(/\s+[-–]\s+/); if (parts.length < 2 || !EVENT_RX.test(parts.slice(1).join(' '))) return;
+    const base = normTitle(parts[0]), full = normTitle(m.title);
+    if (base !== full && names.has(base)) alias[full] = base;
+  });
+  CS.titleAlias = alias;
+}
+const groupRep = v => v.find(m => normTitle(m.title) === movieKey(m)) || v[0];
+const movieKey = m => { const k = normTitle(m.title); return (CS.titleAlias || {})[k] || k; };
 const tkey = m => m.tmdbId ? 'id:' + m.tmdbId : normTitle(m.title) + '|' + String(m.showtime || '').slice(0, 4);
 const info = m => CS.tmdb[tkey(m)] || null;
 const posterUrl = (m, size) => { const i = info(m); return i && i.poster ? `https://image.tmdb.org/t/p/${size || 'w342'}${i.poster}` : ''; };
@@ -159,6 +173,7 @@ function buildMovies() {
     m.date = new Date(m.showtime); m.status = m.date > now ? 'upcoming' : 'watched';
     return m;
   }).filter(m => !m.hidden && !isNaN(m.date)).sort((a, b) => b.date - a.date);
+  buildTitleAliases(CS.movies);
   CS.movies = dedupeShowings(CS.movies);
   resolveFormats(CS.movies);
   window.CS_STD = CS.base.std || {};
@@ -170,7 +185,7 @@ function dedupeShowings(list) {
   const rank = m => (m.source === 'manual' ? 1 : String(m.order).startsWith('amc-site') ? 0 : 2);
   list.forEach(m => {
     if (!m.mine) { keep.push(m); return; }
-    const k = normTitle(m.title), prev = (idx.get(k) || []).find(o => Math.abs(o.date - m.date) <= 30 * 6e4);
+    const k = movieKey(m), prev = (idx.get(k) || []).find(o => Math.abs(o.date - m.date) <= 30 * 6e4);
     if (!prev) { keep.push(m); idx.set(k, (idx.get(k) || []).concat(m)); return; }
     if (rank(m) > rank(prev)) { keep[keep.indexOf(prev)] = m; idx.set(k, idx.get(k).map(o => o === prev ? m : o)); }
   });
@@ -330,7 +345,7 @@ const plural = (n, w, ws) => `${n} ${n === 1 ? w : (ws || w + 's')}`;
 const shortDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 function insights(ms, al) {
   const asc = ms.slice().sort((a, b) => a.date - b.date);
-  const byTitle = new Map(); ms.forEach(m => { const k = normTitle(m.title); if (!byTitle.has(k)) byTitle.set(k, []); byTitle.get(k).push(m); });
+  const byTitle = new Map(); ms.forEach(m => { const k = movieKey(m); if (!byTitle.has(k)) byTitle.set(k, []); byTitle.get(k).push(m); });
   const rewatch = [...byTitle.values()].filter(v => v.length > 1).sort((a, b) => b.length - a.length || b[0].date - a[0].date);
   const months = countBy(ms, m => m.date.getFullYear() * 12 + m.date.getMonth());
   const best = al.reduce((x, m) => (m.alistValue + m.feeWaived) > (x ? x.alistValue + x.feeWaived : -1) ? m : x, null);
@@ -405,6 +420,11 @@ function renderHome() {
       </div>
       <div class="sum-kv">${kv.map(([k, v, sm]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div>${sm ? `<div class="s">${sm}</div>` : ''}</div>`).join('')}</div>
     </section>
+    <section class="panel mw">${panelHead('Most watched')}
+      ${I.rewatch.length ? `<div class="reel">${I.rewatch.slice(0, 8).map(v => { const r = groupRep(v); return `<div class="it" data-movie="${esc(r.id)}" data-tip="${esc(v.map(m => shortDate(m.date) + ', ' + m.theatre.replace(/^AMC /, '')).join('<br>'))}">${poster(r).replace('</div>', `<span class="x">${v.length}×</span></div>`)}<div class="t">${esc(cleanTitle(r.title))}</div><div class="c">${plural(v.length, 'time')}</div></div>`; }).join('')}</div>
+        ${I.rewatch.length > 8 ? `<p class="note" style="margin-top:12px">${plural(I.rewatch.length, 'movie')} seen more than once.</p>` : ''}`
+        : `<div class="empty">No repeat viewings${CS.period === 'all' ? '' : ' in ' + CS.period}.</div>`}
+    </section>
     ${!withRt && ms.length ? `<p class="note" style="margin:8px 2px 0">Add a free TMDB key in <a href="#" class="toSettings">Settings</a> to see hours watched, posters and genres.</p>` : ''}
     <div class="board">
       <section class="panel w8">${panelHead('Movies per month', 'when')}<div class="line" id="homeLine"></div></section>
@@ -416,11 +436,7 @@ function renderHome() {
       <section class="panel w6">${panelHead('Where I watch', 'where')}${hbars(I.theaters.slice(0, 5).map(([k, v]) => [k.replace(/^AMC /, ''), v]))}</section>
       <section class="panel w6">${panelHead('Languages', 'what')}${I.langs.length ? hbars(I.langs.slice(0, 5), v => `${v} <span class="muted" style="font-weight:400">${Math.round(v / ms.length * 100)}%</span>`) : '<div class="empty">No movies in this period</div>'}</section>
       <section class="panel w6">${panelHead('Day of the week', 'when')}${dowHTML(ms)}</section>
-      <section class="panel w8">${panelHead('Highlights')}<div class="hl">${hl.map(([k, v, sm]) => `<div class="r"><span class="k">${k}</span><span class="v">${v}${sm ? `<small>${sm}</small>` : ''}</span></div>`).join('')}</div></section>
-      <section class="panel w4">${panelHead('Seen more than once')}
-        ${I.rewatch.length ? `<div class="lgd">${I.rewatch.slice(0, 8).map(v => `<div class="r rw" data-movie="${esc(v[0].id)}" data-tip="${esc(v.map(m => shortDate(m.date) + ', ' + m.theatre.replace(/^AMC /, '')).join('<br>'))}"><span class="nm">${esc(cleanTitle(v[0].title))}</span><span class="n">${v.length} times</span></div>`).join('')}</div>
-          ${I.rewatch.length > 8 ? `<p class="note" style="margin-top:8px">${plural(I.rewatch.length, 'movie')} in all. Each is a separate A-List ticket in your name.</p>` : '<p class="note" style="margin-top:8px">Each is a separate A-List ticket in your name.</p>'}`
-          : `<div class="empty">No repeat viewings${CS.period === 'all' ? '' : ' in ' + CS.period}.</div>`}</section>
+      <section class="panel w12">${panelHead('Highlights')}<div class="hl">${hl.map(([k, v, sm]) => `<div class="r"><span class="k">${k}</span><span class="v">${v}${sm ? `<small>${sm}</small>` : ''}</span></div>`).join('')}</div></section>
     </div>`;
   bindCommon($('home'));
   const sf = $('setFee'); if (sf) sf.onclick = e => { e.preventDefault(); openSettings(); };
@@ -445,7 +461,7 @@ function renderDetail() {
         <p class="note" style="margin-top:10px">AMC emails don't name the format. Set it on a movie or on the Screens tab, and every other showing in that auditorium follows.</p></div>
       ${secHead('Top genres')}<div class="card">${genres.length ? hbars(genres.slice(0, 10)) : '<div class="empty">Add a TMDB key in Settings to see genres</div>'}</div>
       ${secHead('Languages')}<div class="card">${hbars(langs)}</div>
-      ${secHead('Most rewatched')}<div class="card">${hbars(countBy(ms, m => cleanTitle(m.title)).filter(x => x[1] > 1).slice(0, 10))}</div>`;
+      ${secHead('Most rewatched')}<div class="card">${hbars(countBy(ms, movieKey).filter(x => x[1] > 1).slice(0, 10).map(([k, v]) => [cleanTitle((ms.find(m => normTitle(m.title) === k) || ms.find(m => movieKey(m) === k)).title), v]))}</div>`;
   } else if (k === 'when') {
     const hb = habits(ms), ser = monthSeries(ms);
     h += `<div class="tiles">${stat('Weekly Streak', hb.weeklyStreak)}${stat('Most Days in a Row', hb.daysInRow)}
