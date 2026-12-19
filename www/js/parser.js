@@ -27,6 +27,8 @@ function parseMarcus(m,t){const L=t.split('\n'),ci=L.indexOf('confirmation numbe
   return{type:'order',rows:[{order,order_date:m.date.slice(0,10),entourage:false,title,showtime,theatre,auditorium:aud.replace(/^Aud\s+/,''),seats,format:fmt,format_source:'ticket',language:lang,qty,alist_tickets:0,paid_tickets:qty,
     ticket_price:Math.round(total/qty*100)/100,gross:total,alist_savings:0,waived_fee:0,paid:total,friend_paid:0,friend_seats:qty-1,tax:0,special:false,status:'watched',mine:true,chain:'Marcus'}]}}
 function parseMessage(m){const subj=m.subject||'',t=cleanBody(m.plaintextBody);
+  if(/Subscription Confirmation|received your payment/i.test(subj)&&/Movie Club/.test(t)){const a=(t.match(/Total\s*\|?\s*\$([\d.]+)/)||[])[1];if(!a)return null;const d=new Date(m.date);
+    return{type:'other',rec:{order:'marcus-club-'+m.date.slice(0,10),date:`${d.getMonth()+1}/${d.getDate()}/${d.getFullYear()}`,kind:'marcus_club',paid:money(a)}}}
   if(/ticket purchase|Ticket\(s\) has been canceled/i.test(subj)&&/confirmation number/.test(t))return parseMarcus(m,t);
   if(/Cancel+ation|Refund/.test(subj)){const o=t.match(/Order Number:\s*(\d+)/);return o?{type:'cancel',order:o[1]}:null}
   if(!/Order Number/.test(subj))return null;

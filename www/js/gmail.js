@@ -3,7 +3,7 @@
 (function () {
   const cfg = window.CS_CONFIG || {};
   const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
-  const QUERY = '(from:amctheatres.com (subject:"Order Number" OR subject:Cancelation OR subject:Refund)) OR (from:tickets@marcustheatres.com (subject:"ticket purchase" OR subject:canceled))';
+  const QUERY = '(from:amctheatres.com (subject:"Order Number" OR subject:Cancelation OR subject:Refund)) OR (from:tickets@marcustheatres.com (subject:"ticket purchase" OR subject:canceled OR subject:"Subscription Confirmation" OR subject:"received your payment"))';
   let token = null, expiry = 0, busy = false;
   const linked = () => { try { return localStorage.getItem('cs-gmail-linked') === '1'; } catch (e) { return false; } };
 
@@ -62,7 +62,7 @@
           const p = parseMessage(m); if (!p) return;
           if (p.type === 'cancel') { if (!CS.extra.cancels.includes(p.order)) { CS.extra.cancels.push(p.order); canc++; } }
           else if (p.type === 'order') { p.rows.forEach(r => CS.extra.rows.push(r)); added += p.rows.length; }
-          else CS.extra.other.push(p.rec);
+          else if (!CS.extra.other.concat(CS.base.other || []).some(o => o.order && o.order === p.rec.order)) CS.extra.other.push(p.rec);
         });
         CS.extra.threads.push(fresh[i]);
         if (i % 25 === 24) CS.save();

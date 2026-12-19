@@ -394,15 +394,17 @@ function renderHome() {
   const ticketValue = sum(ms, m => m.access === 'alist' ? m.alistValue : m.price);
   const maxWeeks = countBy(al, m => weekStart(m.date).getTime()).filter(w => w[1] >= weekLimit(w[0])).length;
   const mins = sum(ms, runtime), withRt = ms.filter(m => runtime(m)).length;
-  const spent = fees.total + sum(ms, m => m.myPaid + (m.concessions || 0));
+  const spent = fees.total + sum(ms, m => m.myPaid + (m.concessions || 0)) + sum((CS.base.other || []).concat(CS.extra.other || []).filter(o => o.kind === 'marcus_club' && (CS.period === 'all' || String(o.date || '').endsWith(CS.period))), o => o.paid);
   const hrs = mins / 60;
   const I = insights(ms, al);
   const fmt = countBy(ms, m => m.format), ser = monthSeries(ms);
   const friends = CS.movies.filter(m => m.status === 'watched' && inPeriod(m) && m.friendPaid > 0);
   const other = (CS.base.other || []).concat(CS.extra.other || []).filter(o => CS.period === 'all' || String(o.date || '').endsWith(CS.period));
-  const conc = sum(CS.movies.filter(m => m.status === 'watched' && inPeriod(m)), m => m.concessions || 0) + sum(other, o => o.paid);
+  const clubs = other.filter(o => o.kind === 'marcus_club'), club = sum(clubs, o => o.paid);
+  const conc = sum(CS.movies.filter(m => m.status === 'watched' && inPeriod(m)), m => m.concessions || 0) + sum(other.filter(o => o.kind !== 'marcus_club'), o => o.paid);
   const parts = [['A-List membership', fees.total, 'var(--f-imax)'], ['Tickets you paid for', sum(ms.filter(m => m.access !== 'alist'), m => m.myPaid), 'var(--f-plf)'],
     ['Tickets for friends', sum(friends, m => m.friendPaid), 'var(--f-other)'], ['Concessions and food', conc, 'var(--f-dolby)']];
+  if (club) parts.splice(1, 0, ['Marcus Movie Club', club, 'var(--velvet-hi)']);
   const ptotal = sum(parts, p => p[1]);
   const pIdx = periodList().indexOf(CS.period);
   const keep = Math.max(savings, 0), memb = Math.min(fees.total, covered);
