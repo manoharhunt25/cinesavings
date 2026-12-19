@@ -54,6 +54,7 @@
       if (CS.base.demo) { // first real sync replaces the demo set with the full history
         CS.base = { generated: new Date().toISOString().slice(0, 10), rows: [], other: [], knownThreads: [], lastEmail: '2000-01-01', std: {}, demo: false };
         CS.extra = { rows: [], cancels: [], other: [], threads: [], lastEmail: '2000-01-01', syncedAt: null };
+        if ((CS.user.fees || []).length === 1 && CS.user.fees[0].from === '2025-01' && CS.user.fees[0].fee === 22.99) CS.user.fees = [];
       }
       CS.status('Checking Gmail for new ticket emails…');
       const known = new Set((CS.base.knownThreads || []).concat(CS.extra.threads));

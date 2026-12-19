@@ -34,22 +34,48 @@
     }
     setMeta({ dirty: false, pushedAt: Date.now() }); lastOk = Date.now(); paint();
   }
-  // Take the cloud copy when it is newer (or when this device only has demo data).
+  /* Merge the cloud copy with this device's copy. Movie records are combined (a showing is never lost),
+     cancellations are combined, and for settings the copy that was changed most recently wins.
+     Demo data is never merged in. */
+  const rowKey = r => r.order + '|' + r.title + '|' + r.showtime;
+  const union = (a, b, k) => { const m = new Map(); (a || []).forEach(x => m.set(k(x), x)); (b || []).forEach(x => { if (!m.has(k(x))) m.set(k(x), x); }); return [...m.values()]; };
+  const isDemoFees = f => !f || !f.length || (f.length === 1 && f[0].from === '2025-01' && f[0].fee === 22.99);
+  function merge(L, R) {
+    const lb = L.base && !L.base.demo ? L.base : null, rb = R.base && !R.base.demo ? R.base : null;
+    const base = Object.assign({}, rb || {}, lb || {}, { demo: false });
+    base.rows = union(lb ? lb.rows : [], rb ? rb.rows : [], rowKey);
+    base.other = union(lb ? lb.other : [], rb ? rb.other : [], o => o.order || JSON.stringify(o));
+    base.knownThreads = [...new Set([].concat(lb && lb.knownThreads || [], rb && rb.knownThreads || []))];
+    base.std = Object.assign({}, rb && rb.std, lb && lb.std);
+    base.lastEmail = [lb && lb.lastEmail, rb && rb.lastEmail].filter(Boolean).sort().pop() || '2000-01-01';
+    const le = (lb && L.extra) || {}, re = (rb && R.extra) || {};
+    const extra = {
+      rows: union(le.rows, re.rows, rowKey), cancels: [...new Set([].concat(le.cancels || [], re.cancels || []))],
+      other: union(le.other, re.other, o => o.order || JSON.stringify(o)), threads: [...new Set([].concat(le.threads || [], re.threads || []))],
+      lastEmail: [le.lastEmail, re.lastEmail, base.lastEmail].filter(Boolean).sort().pop(), syncedAt: [le.syncedAt, re.syncedAt].filter(Boolean).sort().pop() || null
+    };
+    const rNewer = (R.updatedAt || 0) > (L.updatedAt || 0);
+    const nu = (rNewer ? R.user : L.user) || {}, ou = (rNewer ? L.user : R.user) || {};
+    const user = Object.assign({}, ou, nu);
+    user.edits = Object.assign({}, ou.edits, nu.edits);
+    user.manual = union(nu.manual, ou.manual, x => x.id);
+    user.auds = Object.assign({}, ou.auds, nu.auds); user.theaters = Object.assign({}, ou.theaters, nu.theaters);
+    user.fees = !isDemoFees(nu.fees) ? nu.fees : !isDemoFees(ou.fees) ? ou.fees : (nu.fees || []);
+    user.tmdbKey = nu.tmdbKey || ou.tmdbKey || '';
+    return { base, extra, user };
+  }
   async function pull() {
     const id = await find(); if (!id) return 'none';
     const j = await (await drive(`drive/v3/files/${id}?alt=media`)).json();
     const m = meta();
-    if (CS.base.demo || (j.updatedAt || 0) > (m.updatedAt || 0)) {
-      const key = CS.user.tmdbKey;
-      CS.base = Object.assign({}, j.base, { demo: false }); CS.extra = j.extra || CS.extra; CS.user = Object.assign({}, CS.user, j.user);
-      if (!CS.user.tmdbKey && key) CS.user.tmdbKey = key;
-      put('cs-data', CS.base); put('cs-extra', CS.extra); put('cs-user', CS.user);
-      setMeta({ updatedAt: j.updatedAt || Date.now(), dirty: false }); lastOk = Date.now();
-      CS.refresh();
-      if (CS.user.tmdbKey && typeof TMDB !== 'undefined') TMDB.enrich().then(r => { if (r.found) CS.refresh(); }).catch(() => { });
-      return 'pulled';
-    }
-    return (j.updatedAt || 0) < (m.updatedAt || 0) ? 'local-newer' : 'same';
+    const out = merge({ base: CS.base, extra: CS.extra, user: CS.user, updatedAt: m.updatedAt || 0 }, j);
+    const before = JSON.stringify([CS.base.rows.length, CS.extra.rows.length, CS.extra.cancels.length, CS.user]);
+    CS.base = out.base; CS.extra = out.extra; CS.user = Object.assign(CS.user, out.user);
+    put('cs-data', CS.base); put('cs-extra', CS.extra); put('cs-user', CS.user);
+    setMeta({ updatedAt: Math.max(m.updatedAt || 0, j.updatedAt || 0), dirty: true }); lastOk = Date.now();
+    CS.refresh();
+    if (CS.user.tmdbKey && typeof TMDB !== 'undefined') TMDB.enrich().then(r => { if (r.found) CS.refresh(); }).catch(() => { });
+    return before === JSON.stringify([CS.base.rows.length, CS.extra.rows.length, CS.extra.cancels.length, CS.user]) ? 'same' : 'pulled';
   }
 
   // Every save marks the data changed; once this device has pulled, changes upload a few seconds later.
@@ -69,9 +95,9 @@
       CS.status('Syncing your data…');
       const r = await pull(); pulled = true;
       if (window.CS_GMAIL) await window.CS_GMAIL.sync({ quiet: true });
-      if (r !== 'same' || meta().dirty) await push();
+      if (!CS.base.demo) await push(); // upload the merged copy
       lastOk = Date.now();
-      CS.status(r === 'pulled' ? 'Loaded your data from your other device.' : 'Synced.');
+      CS.status(r === 'pulled' ? 'Synced with your other device.' : 'Synced.');
       setTimeout(() => CS.status(''), 4000);
     } catch (e) {
       console.warn(e);
